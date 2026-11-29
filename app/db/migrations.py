@@ -49,9 +49,9 @@ _V9_COLUMNS = (
 
 # Spalten des aktiven Befeuchtertests (v10): (Name, Typ, Default)
 _V10_COLUMNS = (
-    ("mois_probe_interval_h", "INTEGER", "6"),
+    ("mois_probe_interval_h", "INTEGER", "2"),
     ("mois_probe_secs",       "INTEGER", "40"),
-    ("mois_probe_min_rise",   "REAL",    "0.3"),
+    ("mois_probe_min_rise",   "REAL",    "0.5"),
     ("mois_probe_last",       "REAL",    "0"),
 )
 

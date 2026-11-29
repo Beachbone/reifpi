@@ -1,26 +1,30 @@
 """
-humidifier_probe.py — Aktiver Befeuchtertest (Wassertank leer?).
+humidifier_probe.py — Befeuchtertest im normalen Befeuchterlauf (Wassertank leer?).
 
 Der passive Trockenlauf-Schutz greift in der Praxis kaum: Der Befeuchter
 läuft fast nur während und direkt nach dem Kühlen, und dann steigt die
 Feuchte auch ohne Wasser (Kondensat am Verdampfer verdunstet wieder,
-Frischluft hilft mit). Deshalb wird alle mois_probe_interval_h Stunden in
-einer ruhigen Phase ein kurzer Testpuls gegeben und der Anstieg der
-absoluten Feuchte gemessen — die ist unabhängig von der Temperatur.
+Frischluft hilft mit). Ein eigener Testpuls nach Zeitplan bringt dagegen
+Wasser in den Schrank, auch wenn gerade getrocknet werden muss.
+
+Deshalb wird ein Lauf geprüft, den die Regelung ohnehin einschaltet —
+höchstens alle mois_probe_interval_h Stunden, sobald es ruhig ist:
 
 - Ruhig: Kühlung und Heizung seit QUIET_SECS aus, Frischluft seit
-  FANA_QUIET_SECS aus, Befeuchter aus, kein Luftwechsel, Feuchte höchstens
-  MAX_ABOVE_TARGET über Soll (der Puls soll nicht gleich das Trocknen
-  auslösen).
-- Puls: mois_probe_secs Befeuchter an, danach SETTLE_SECS Nachmessen.
-  Frischluft bleibt die ganze Zeit aus, Umluft an.
-- Anstieg unter mois_probe_min_rise [g/m³]: nach RETRY_SECS erneut. Erst
-  zwei Fehlschläge hintereinander gelten als leerer Tank (FAILED).
+  FANA_QUIET_SECS aus, kein Luftwechsel.
+- Test: Der Befeuchter läuft mindestens mois_probe_secs, danach
+  SETTLE_SECS Nachmessen ohne Befeuchter. Frischluft bleibt aus, Umluft an.
+  Bewertet wird der Anstieg der absoluten Feuchte (unabhängig von der
+  Temperatur).
+- Anstieg unter mois_probe_min_rise [g/m³]: nächster ruhiger Lauf frühestens
+  nach RETRY_SECS. Erst zwei Fehlschläge hintereinander gelten als leerer
+  Tank (FAILED).
 - Springt währenddessen Kühlung/Heizung an oder startet der Luftwechsel,
-  wird abgebrochen und beim nächsten ruhigen Moment wiederholt.
+  wird ohne Wertung abgebrochen.
 
-Messung 22./23.11.2026: Natürliche Schwankung in ruhigen Phasen über 2 min
-höchstens +0,25 g/m³ (99 % unter +0,16), Befeuchter mit Wasser +0,6–1,0.
+Messung 22.–29.11.2026 (über 100 s wie im Test): Ohne Wasser steigt die
+absolute Feuchte 5–30 min nach dem Kühlen durch Kondensat um höchstens
++0,33 g/m³, mit Wasser bei allen Tests um +0,84 bis +1,15 g/m³.
 """
 
 import logging
@@ -40,13 +44,10 @@ SETTLE = "settle"   # Befeuchter und Frischluft aus erzwingen (Nachmessen)
 PASSED = "passed"   # Test bestanden — normal regeln
 FAILED = "failed"   # zweimal kein Anstieg — Befeuchter sperren
 
-QUIET_SECS        = 1200   # Kühlung/Heizung so lange aus
+QUIET_SECS        = 300    # Kühlung/Heizung so lange aus
 FANA_QUIET_SECS   = 180    # Frischluft so lange aus
-MAX_ABOVE_TARGET  = 1.0    # %rF über Soll
 SETTLE_SECS       = 60     # Nachmessen nach dem Puls
-RETRY_SECS        = 1800   # Wiederholung nach erstem Fehlschlag
-FIRST_DELAY_SECS  = 1800   # erster Test nach Start ohne gespeicherten Termin
-AFTER_RESET_SECS  = 600    # Test kurz nach Freigabe (Nachfüllen bestätigen)
+RETRY_SECS        = 600    # nach Fehlschlag oder Abbruch
 FAILS_FOR_FAULT   = 2
 
 
@@ -72,7 +73,7 @@ class HumidifierProbe:
             return self._running(s, now)
 
         self.schedule(s, now)
-        if now < s.mois_probe_next_due or not self._quiet(s, now):
+        if not s.relay_mois or now < s.mois_probe_next_due or not self._quiet(s, now):
             return IDLE
 
         s.mois_probe_active    = True
@@ -82,20 +83,20 @@ class HumidifierProbe:
         s.mois_probe_ah_start  = s.abs_hum_intern
         s.mois_probe_ah_max    = s.abs_hum_intern
         logger.info(
-            f"Befeuchtertest gestartet ({s.mois_probe_secs} s, "
+            f"Befeuchtertest im Befeuchterlauf gestartet ({s.mois_probe_secs} s, "
             f"AH {s.abs_hum_intern:.2f} g/m³)"
         )
         return PULSE
 
     def schedule(self, state: "SystemState", now: float) -> None:
-        """Nächsten Termin festlegen, falls keiner feststeht."""
+        """Frühesten nächsten Test festlegen, falls keiner feststeht."""
         s = state
         if s.mois_probe_interval_h <= 0:
             s.mois_probe_next_due = None
         elif s.mois_probe_next_due is None and not s.mois_probe_active:
             s.mois_probe_next_due = (
                 s.mois_probe_last + s.mois_probe_interval_h * 3600 if s.mois_probe_last
-                else now + FIRST_DELAY_SECS
+                else now
             )
 
     def cancel(self, state: "SystemState", now: float) -> None:
@@ -105,22 +106,21 @@ class HumidifierProbe:
             state.mois_probe_next_due = now + RETRY_SECS
 
     def after_reset(self, state: "SystemState", now: float) -> None:
-        """Nach der Freigabe bald testen — bestätigt das Nachfüllen."""
+        """Nach der Freigabe gleich den nächsten Lauf prüfen (Nachfüllen bestätigen)."""
         state.mois_probe_fails = 0
         if state.mois_probe_interval_h > 0:
-            state.mois_probe_next_due = now + AFTER_RESET_SECS
+            state.mois_probe_next_due = now
 
     # ── intern ────────────────────────────────────────────────────────────────
 
     def _quiet(self, s: "SystemState", now: float) -> bool:
         return (
-            not (s.relay_cool or s.relay_heat or s.relay_mois or s.relay_fana)
+            not (s.relay_cool or s.relay_heat or s.relay_fana)
             and not s.air_active
             and now - s.cool_last_off >= QUIET_SECS
             and now - s.heat_last_off >= QUIET_SECS
             and now - self._fana_last_on >= FANA_QUIET_SECS
-            and s.hum_intern is not None and s.abs_hum_intern is not None
-            and s.hum_intern <= s.target_hum + MAX_ABOVE_TARGET
+            and s.abs_hum_intern is not None
         )
 
     def _running(self, s: "SystemState", now: float) -> str:
@@ -133,7 +133,7 @@ class HumidifierProbe:
         if disturbed:
             logger.info(f"Befeuchtertest abgebrochen: {disturbed}")
             self._finish(s, f"abgebrochen ({disturbed})")
-            s.mois_probe_next_due = now + 300
+            s.mois_probe_next_due = now + RETRY_SECS
             return IDLE
 
         s.mois_probe_ah_max = max(s.mois_probe_ah_max, s.abs_hum_intern)

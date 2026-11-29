@@ -97,9 +97,9 @@ class SystemState:
     mois_dry_min_rise:         float = 1.0
 
     # ── Aktiver Befeuchtertest (mois_probe_interval_h = 0: aus) ─────────────
-    mois_probe_interval_h:     int   = 6
+    mois_probe_interval_h:     int   = 2            # höchstens alle … h
     mois_probe_secs:           int   = 40
-    mois_probe_min_rise:       float = 0.3          # g/m³ absolute Feuchte
+    mois_probe_min_rise:       float = 0.5          # g/m³ absolute Feuchte
 
     # ── GPIO-Pins (aus Config, Neustart erforderlich bei Änderung) ───────────
     gpio_pin_fanu:          int   = 27

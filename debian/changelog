@@ -1,3 +1,22 @@
+reifpi (0.1.12) unstable; urgency=medium
+
+  * Befeuchtertest ohne eigenen Puls: Geprüft wird ein Lauf, den die
+    Regelung ohnehin einschaltet, sobald es ruhig ist (Kühlen/Heizen seit
+    5 min aus, Frischluft seit 3 min aus, kein Luftwechsel). Der Befeuchter
+    läuft dann mindestens mois_probe_secs (40 s), danach 1 min Nachmessen
+    ohne Befeuchter und Frischluft. So kommt nur Feuchte in den Schrank,
+    wenn sie gebraucht wird; die Feuchtespitze von 85–87 %rF beim
+    Testpuls nach Zeitplan entfällt.
+  * mois_probe_interval_h heißt jetzt "höchstens alle … h" (Standard 2
+    statt 6), nach Fehlschlag oder Abbruch nächster Versuch frühestens
+    nach 10 min, nach der Freigabe gleich im nächsten Lauf.
+  * Mindestanstieg Standard 0,5 statt 0,3 g/m³: Ohne Wasser hob Kondensat
+    die absolute Feuchte 5–30 min nach dem Kühlen bis +0,33 g/m³ (100 s),
+    mit Wasser bei allen Tests +0,84 bis +1,15 g/m³.
+  * Fix: doppelte Klammern in der Meldung "Befeuchter abgeschaltet".
+
+ -- Jürgen Auerbach <J.Auerbach@b50.de>  Sun, 29 Nov 2026 10:30:00 +0100
+
 reifpi (0.1.11) unstable; urgency=medium
 
   * Archiv: Höchstzahl Einträge bis 1 000 000 einstellbar (vorher

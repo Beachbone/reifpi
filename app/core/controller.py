@@ -169,11 +169,12 @@ class ReifpiController:
         """
         Regeln; ein laufender Luftwechsel erzwingt danach Frischluft + Umluft
         (die Regelung gleicht weiter aus), ein Befeuchtertest seinen Puls
-        ohne Frischluft. Zum Schluss der Trockenlauf-Schutz.
+        ohne Frischluft. Der Test sieht dabei, ob die Regelung den Befeuchter
+        gerade einschalten will. Zum Schluss der Trockenlauf-Schutz.
         """
         air   = self._update_air_exchange(now)
-        probe = self._update_probe(now)
         self._regulate()
+        probe = self._update_probe(now)
         s = self._state
         if air == ACTIVE:
             s.relay_fana = True
@@ -323,7 +324,7 @@ class ReifpiController:
             self._set_mois_fault(now, (
                 f"Befeuchtertest: Nach {s.mois_probe_secs} s Befeuchten stieg die "
                 f"absolute Feuchte zweimal hintereinander kaum "
-                f"({s.mois_probe_result.replace('kein Anstieg ', '')}, "
+                f"({s.mois_probe_result.replace('kein Anstieg ', '').strip('()')}, "
                 f"nötig {str(s.mois_probe_min_rise).replace('.', ',')} g/m³)"
             ))
             return IDLE
