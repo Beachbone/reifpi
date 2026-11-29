@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 from flask import Blueprint, current_app, jsonify, request
 
+from app.api.settings import TARGET_TEMP_MAX, TARGET_TEMP_MIN
+
 logger = logging.getLogger(__name__)
 
 bp = Blueprint("import_recipe", __name__)
@@ -201,8 +203,10 @@ def _parse_step(index: int, raw: dict | str) -> tuple[dict | None, list[str]]:
     temp_raw = raw.get("target_temp") or raw.get("temperature") or raw.get("temp")
     try:
         temp = float(temp_raw)
-        if not (-50 <= temp <= 60):
-            errors.append(f"Schritt {index}: temp={temp} außerhalb -50–60°C")
+        if not (TARGET_TEMP_MIN <= temp <= TARGET_TEMP_MAX):
+            errors.append(
+                f"Schritt {index}: temp={temp} außerhalb {TARGET_TEMP_MIN:g}–{TARGET_TEMP_MAX:g}°C"
+            )
     except (TypeError, ValueError):
         errors.append(f"Schritt {index}: 'temperature'/'temp' fehlt oder ungültig")
         temp = None

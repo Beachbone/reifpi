@@ -1,3 +1,13 @@
+reifpi (0.1.13) unstable; urgency=medium
+
+  * Solltemperatur −2–40 °C (vorher −50–60 °C) in Einstellungen,
+    Reifeprogrammen und Rezept-Import.
+  * Startseite (/api/targets) prüft Sollwerte und Hysteresen jetzt mit
+    denselben Grenzen wie die Einstellungen; bisher wurde jeder Zahlenwert
+    übernommen. Die Fehlermeldung nennt das betroffene Feld.
+
+ -- Jürgen Auerbach <J.Auerbach@b50.de>  Sun, 29 Nov 2026 19:30:00 +0100
+
 reifpi (0.1.12) unstable; urgency=medium
 
   * Befeuchtertest ohne eigenen Puls: Geprüft wird ein Lauf, den die

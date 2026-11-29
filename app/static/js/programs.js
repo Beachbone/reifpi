@@ -239,7 +239,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
                 <div class="input-wrapper">
                     <label>Temperatur (°C)</label>
-                    <input type="number" class="step-temp" value="${step.temp || 14}" min="-50" max="60" step="0.1">
+                    <input type="number" class="step-temp" value="${step.temp || 14}" min="-2" max="40" step="0.1">
                 </div>
                 <div class="input-wrapper">
                     <label>Luftfeuchtigkeit (%)</label>

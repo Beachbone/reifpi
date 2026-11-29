@@ -7,6 +7,8 @@ import subprocess
 
 from flask import Blueprint, current_app, jsonify, request
 
+from app.api.settings import _RANGES
+
 bp = Blueprint("control", __name__)
 
 VALID_RELAYS = {"fanu", "cool", "fana", "mois", "heat"}
@@ -72,8 +74,9 @@ def set_targets():
             continue
         try:
             val = int(data[key]) if key == "refreshrate" else float(data[key])
-            if key == "refreshrate" and not (1 <= val <= 3600):
-                errors.append(f"{key}: muss zwischen 1 und 3600 liegen")
+            lo, hi = _RANGES[key]
+            if not (lo <= val <= hi):
+                errors.append(f"{key}: muss zwischen {lo} und {hi} liegen")
                 continue
             updates[key] = val
         except (ValueError, TypeError):

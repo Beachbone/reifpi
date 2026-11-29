@@ -84,9 +84,12 @@ _ALLOWED_FIELDS: dict[str, type] = {
     "arch_handling":        int,
 }
 
+# Solltemperatur — gilt auch für Startseite, Reifeprogramme und Rezept-Import
+TARGET_TEMP_MIN, TARGET_TEMP_MAX = -2.0, 40.0
+
 # Validierungsgrenzen für numerische Felder
 _RANGES: dict[str, tuple] = {
-    "target_temp":         (-50.0,  60.0),
+    "target_temp":         (TARGET_TEMP_MIN, TARGET_TEMP_MAX),
     "target_hum":          (0.0,   100.0),
     "hum_hyst_mois":       (0.1,    50.0),
     "temp_hyst_cool":      (0.1,    20.0),

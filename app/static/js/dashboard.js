@@ -173,7 +173,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const r = await apiPost('/api/targets', payload);
             if (r.ok) { showMsg('Sollwerte gespeichert.', 'success'); fetchStatus(); }
-            else       showMsg('Fehler: ' + (r.error || 'unbekannt'), 'error', 5000);
+            else       showMsg('Fehler: ' + ((r.details || []).join(', ') || r.error || 'unbekannt'), 'error', 5000);
         } catch (e) {
             showMsg('Verbindungsfehler.', 'error', 5000);
         }

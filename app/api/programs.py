@@ -5,6 +5,8 @@ api/programs.py — Reifeprogramme: CRUD, Aktivieren, Stoppen.
 import time
 from flask import Blueprint, current_app, jsonify, request
 
+from app.api.settings import TARGET_TEMP_MAX, TARGET_TEMP_MIN
+
 bp = Blueprint("programs", __name__)
 
 
@@ -172,8 +174,10 @@ def _validate_program(data: dict) -> list[str]:
     for i, step in enumerate(steps, 1):
         if not (1 <= int(step.get("duration_h", 0)) <= 9999):
             errors.append(f"Schritt {i}: duration_h muss zwischen 1 und 9999 liegen")
-        if not (-50 <= float(step.get("temp", 999)) <= 60):
-            errors.append(f"Schritt {i}: temp muss zwischen -50 und 60°C liegen")
+        if not (TARGET_TEMP_MIN <= float(step.get("temp", 999)) <= TARGET_TEMP_MAX):
+            errors.append(
+                f"Schritt {i}: temp muss zwischen {TARGET_TEMP_MIN:g} und {TARGET_TEMP_MAX:g}°C liegen"
+            )
         if not (0 <= float(step.get("moist", -1)) <= 100):
             errors.append(f"Schritt {i}: moist muss zwischen 0 und 100% liegen")
     return errors
