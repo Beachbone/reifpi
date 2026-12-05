@@ -1,11 +1,13 @@
 /**
  * archive.js — Historische Charts
  *
- * API: GET /api/archive?hours=N&limit=600
+ * API: GET /api/archive?hours=N&limit=600  (hours=0: alle Daten)
  *
  * Felder im Response:
  *   ts, temp, hum, weight, target_temp, target_hum,
  *   relay_heat, relay_cool, relay_mois, relay_fanu, relay_fana
+ * Verdichtete (ältere) Punkte zusätzlich temp_min/temp_max/hum_min/hum_max,
+ * Relais dort als Laufzeit-Anteil 0…1.
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -20,7 +22,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Daten laden + Charts rendern ──────────────────────────────────────────
 
     async function loadAndRender() {
-        const hours = parseInt(timeframeSelect.value) || 24;
+        const parsed = parseInt(timeframeSelect.value, 10);
+        const hours  = Number.isNaN(parsed) ? 24 : parsed;
         const limit = 600;
 
         try {
@@ -80,6 +83,28 @@ document.addEventListener('DOMContentLoaded', () => {
             },
         ];
 
+        // Verdichtete Daten: Spitzen als Band (Minimum bis Maximum)
+        if (rows.some(r => r.temp_max != null)) {
+            const band = (key, label, color, axis) => {
+                const i = datasets.length;
+                datasets.push(
+                    {
+                        label, data: rows.map(r => r[key + '_max'] ?? null),
+                        borderColor: color + '66', backgroundColor: color + '26',
+                        fill: '+1', borderWidth: 0.5, pointRadius: 0, yAxisID: axis,
+                        tension: 0, spanGaps: false, pair: i + 1,
+                    },
+                    {
+                        label, data: rows.map(r => r[key + '_min'] ?? null),
+                        borderColor: color + '66', borderWidth: 0.5, pointRadius: 0,
+                        yAxisID: axis, tension: 0, spanGaps: false, legendHidden: true,
+                    },
+                );
+            };
+            band('temp', 'Temperatur min/max', '#ff6b6b', 'yTemp');
+            band('hum',  'Feuchte min/max',    '#4fc3f7', 'yHum');
+        }
+
         if (tempHumChart) tempHumChart.destroy();
         const ctx = document.getElementById('tempHumChart').getContext('2d');
         tempHumChart = new Chart(ctx, {
@@ -108,7 +133,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const datasets = relayDefs.map(def => ({
             label:           def.label,
-            data:            rows.map(r => r[def.key] ? def.offset + 0.8 : def.offset),
+            // Rohdaten 0/1, verdichtete Daten Laufzeit-Anteil 0…1
+            data:            rows.map(r => def.offset + 0.8 * Number(r[def.key] || 0)),
             borderColor:     def.color,
             backgroundColor: def.color + '99',
             borderWidth:     1,
@@ -145,7 +171,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Chart.js Optionen ─────────────────────────────────────────────────────
 
     function buildOptions(hours, yAxes) {
-        const xUnit = hours <= 1 ? 'minute' : hours <= 48 ? 'hour' : 'day';
+        const xUnit = hours === 0 ? 'day' : hours <= 1 ? 'minute' : hours <= 48 ? 'hour' : 'day';
 
         const scales = {
             x: {
@@ -203,6 +229,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!container) return;
         container.innerHTML = '';
         chart.data.datasets.forEach((ds, i) => {
+            if (ds.legendHidden) return;
             const item = document.createElement('div');
             item.className = 'legend-item';
             item.innerHTML = `
@@ -211,6 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
             item.addEventListener('click', () => {
                 const meta = chart.getDatasetMeta(i);
                 meta.hidden = !meta.hidden;
+                if (ds.pair != null) chart.getDatasetMeta(ds.pair).hidden = meta.hidden;
                 item.classList.toggle('hidden', meta.hidden);
                 chart.update();
             });

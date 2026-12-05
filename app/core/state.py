@@ -45,12 +45,13 @@ AIR_FIELDS: tuple[tuple[str, type], ...] = (
     ("air_abort_temp_k",          float),
     ("air_abort_hum_pct",         float),
     # Trockenlauf-Schutz Befeuchter
-    ("mois_dry_check_min",        int),
+    ("mois_dry_max_secs",         int),
     ("mois_dry_min_rise",         float),
-    # Aktiver Befeuchtertest
-    ("mois_probe_interval_h",     int),
-    ("mois_probe_secs",           int),
-    ("mois_probe_min_rise",       float),
+    ("lock_secs_mois_after_cool", int),
+    ("mois_secs_cool_start",      int),
+    # Umluft-Intervall
+    ("circ_interval_min",         int),
+    ("circ_secs",                 int),
 )
 
 
@@ -92,14 +93,15 @@ class SystemState:
     air_abort_temp_k:          float = 2.0
     air_abort_hum_pct:         float = 10.0
 
-    # ── Trockenlauf-Schutz Befeuchter (mois_dry_check_min = 0: aus) ─────────
-    mois_dry_check_min:        int   = 15
-    mois_dry_min_rise:         float = 1.0
+    # ── Trockenlauf-Schutz Befeuchter (mois_dry_max_secs = 0: aus) ──────────
+    mois_dry_max_secs:         int   = 120   # längster Lauf ohne Anstieg [s]
+    mois_dry_min_rise:         float = 0.2   # g/m³ absolute Feuchte je Lauf
+    lock_secs_mois_after_cool: int   = 600   # Befeuchter gesperrt nach Kühlende
+    mois_secs_cool_start:      int   = 20    # Befeuchter-Mitlauf beim Kühlstart
 
-    # ── Aktiver Befeuchtertest (mois_probe_interval_h = 0: aus) ─────────────
-    mois_probe_interval_h:     int   = 2            # höchstens alle … h
-    mois_probe_secs:           int   = 40
-    mois_probe_min_rise:       float = 0.5          # g/m³ absolute Feuchte
+    # ── Umluft-Intervall (circ_interval_min = 0: aus) ────────────────────────
+    circ_interval_min:         int   = 20    # Umluft spätestens nach so langer Pause
+    circ_secs:                 int   = 120   # ... für diese Dauer
 
     # ── GPIO-Pins (aus Config, Neustart erforderlich bei Änderung) ───────────
     gpio_pin_fanu:          int   = 27
@@ -140,6 +142,7 @@ class SystemState:
     cool_last_off:          float = 0.0
     heat_last_off:          float = 0.0
     mois_last_off:          float = 0.0
+    mois_cool_pulse_end:    float = 0.0          # Mitlauf beim Kühlstart bis
 
     # ── Luftwechsel (Laufzeit) ───────────────────────────────────────────────
     air_last_exchange:      float = 0.0          # aus DB, letzter Erfolg
@@ -152,24 +155,22 @@ class SystemState:
     air_next_due:           float | None = None
     air_last_result:        str   = ""
 
+    # ── Umluft-Intervall (Laufzeit) ──────────────────────────────────────────
+    fanu_last_on:           float | None = None  # Umluft zuletzt an (None: seit Start nicht)
+    circ_end:               float | None = None  # Intervall-Lauf bis
+
     # ── Trockenlauf-Schutz (Laufzeit) ────────────────────────────────────────
     mois_fault:             bool  = False        # Befeuchter gesperrt
     mois_fault_since:       float = 0.0          # aus DB, übersteht Neustarts
     mois_fault_reason:      str   = ""
-    mois_on_since:          float | None = None  # ununterbrochen an seit
-    mois_on_min_hum:        float | None = None  # tiefste Feuchte seitdem
-
-    # ── Befeuchtertest (Laufzeit) ────────────────────────────────────────────
-    mois_probe_last:        float = 0.0          # aus DB, letzter bestandener
-    mois_probe_active:      bool  = False
-    mois_probe_started:     float | None = None
-    mois_probe_pulse_end:   float | None = None
-    mois_probe_end:         float | None = None
-    mois_probe_ah_start:    float | None = None
-    mois_probe_ah_max:      float | None = None
-    mois_probe_fails:       int   = 0            # Fehlschläge in Folge
-    mois_probe_next_due:    float | None = None
-    mois_probe_result:      str   = ""
+    mois_on_since:          float | None = None  # ungestört an seit
+    mois_on_min_ah:         float | None = None  # tiefste abs. Feuchte seitdem
+    mois_run_ah_start:      float | None = None  # bewerteter Lauf: abs. Feuchte beim Einschalten
+    mois_run_ah_max:        float | None = None  # ... höchster Wert bis zum Ende des Nachmessens
+    mois_run_end:           float | None = None  # ... abgeschaltet um (None: läuft)
+    mois_run_disturbed:     bool  = False        # ... Kühlen/Frischluft dabei
+    mois_run_fails:         int   = 0            # Fehlschläge in Folge
+    mois_run_result:        str   = ""
 
     # ── Safe-Mode ─────────────────────────────────────────────────────────────
     safe_mode:              bool  = False
@@ -249,7 +250,6 @@ class StateManager:
             setattr(state, attr, cast(row[attr]))
         state.air_last_exchange = float(row["air_last_exchange"])
         state.mois_fault_since  = float(row["mois_fault_since"])
-        state.mois_probe_last   = float(row["mois_probe_last"])
         if state.mois_fault_since:
             state.mois_fault        = True
             state.mois_fault_reason = "Trockenlauf erkannt (vor dem Neustart)"

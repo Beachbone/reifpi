@@ -39,20 +39,22 @@ document.addEventListener('DOMContentLoaded', () => {
         cfgMinOffCool:        'min_off_secs_cool',
         cfgMinOffHeat:        'min_off_secs_heat',
         cfgMinOffMois:        'min_off_secs_mois',
+        cfgLockMoisAfterCool: 'lock_secs_mois_after_cool',
+        cfgMoisCoolStart:     'mois_secs_cool_start',
         cfgLockHeatAfterCool: 'lock_secs_heat_after_cool',
         cfgLockCoolAfterHeat: 'lock_secs_cool_after_heat',
-        cfgMoisDryCheck:      'mois_dry_check_min',
+        cfgMoisDryMax:        'mois_dry_max_secs',
         cfgMoisDryRise:       'mois_dry_min_rise',
-        cfgProbeInterval:     'mois_probe_interval_h',
-        cfgProbeSecs:         'mois_probe_secs',
-        cfgProbeRise:         'mois_probe_min_rise',
         cfgAirInterval:       'air_interval_h',
         cfgAirDuration:       'air_duration_min',
         cfgAirShort:          'air_short_pct',
         cfgAirAbortTemp:      'air_abort_temp_k',
         cfgAirAbortHum:       'air_abort_hum_pct',
+        cfgCircInterval:      'circ_interval_min',
+        cfgCircSecs:          'circ_secs',
         cfgRefreshrate:       'refreshrate',
-        cfgArchHandling:      'arch_handling',
+        cfgArchRawDays:       'arch_raw_days',
+        cfgArchMinFree:       'arch_min_free_mb',
         cfgAhtHumidify:       'aht21_hyst_humidify',
         cfgAhtProtect:        'aht21_hyst_protect',
         cfgAbsHumThreshold:   'abs_hum_threshold',
@@ -302,10 +304,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const info = await resp.json();
 
             const fmt = ts => ts ? new Date(ts * 1000).toLocaleString('de-DE') : '—';
-            document.getElementById('dbTotal').textContent   = info.total    ?? '—';
-            document.getElementById('dbLast24h').textContent = info.last_24h ?? '—';
-            document.getElementById('dbOldest').textContent  = fmt(info.oldest);
-            document.getElementById('dbNewest').textContent  = fmt(info.newest);
+            const num = v => v == null ? '—' : Number(v).toLocaleString('de-DE');
+            document.getElementById('dbTotal').textContent    = num(info.total);
+            document.getElementById('dbRawOldest').textContent = fmt(info.raw_oldest);
+            document.getElementById('dbAggTotal').textContent = num(info.agg_total);
+            document.getElementById('dbOldest').textContent   = fmt(info.oldest);
+            document.getElementById('dbNewest').textContent   = fmt(info.newest);
+            document.getElementById('dbSize').textContent     = info.db_mb == null ? '—' : `${num(info.db_mb)} MB`;
+            document.getElementById('dbFree').textContent     = info.free_mb == null ? '—' : `${num(info.free_mb)} MB`;
         } catch (e) {
             // DB-Info ist nicht kritisch
         }
@@ -412,6 +418,33 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // ── Archiv leeren ─────────────────────────────────────────────────────────
+
+    document.getElementById('btnPurgeArchive').addEventListener('click', async () => {
+        const ok = confirm(
+            'Gesamtes Archiv löschen?\n\n' +
+            'Alle Messdaten (Rohdaten und verdichtete Daten) werden endgültig gelöscht. ' +
+            'Einstellungen und Reifeprogramme bleiben erhalten.'
+        );
+        if (!ok) return;
+        try {
+            const resp = await fetch('/api/archive/purge', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ confirm: true }),
+            });
+            const r = await resp.json();
+            if (resp.ok) {
+                showMsg(`Archiv geleert (${r.deleted.raw + r.deleted.agg} Einträge).`, 'success');
+                loadDbInfo();
+            } else {
+                showMsg(r.error || 'Fehler beim Leeren.', 'error');
+            }
+        } catch (e) {
+            showMsg('Verbindungsfehler.', 'error');
+        }
+    });
+
     // ── Hardware Setup ────────────────────────────────────────────────────────
 
     document.getElementById('btnHardwareSetup').addEventListener('click', () => {
@@ -448,16 +481,14 @@ document.addEventListener('DOMContentLoaded', () => {
             if (st.air_last_result) text += ` · Zuletzt: ${st.air_last_result}`;
             el.textContent = text;
 
-            const pe = document.getElementById('probeStatus');
-            if (pe) {
+            const de = document.getElementById('dryStatus');
+            if (de) {
                 let p;
-                if (!st.mois_probe_interval_h)  p = 'Aus';
-                else if (st.mois_fault)         p = 'Befeuchter gesperrt – Test nach Freigabe';
-                else if (st.mois_probe_active)  p = 'Test läuft …';
-                else if (st.mois_probe_next_due) p = `Nächster: ab ${fmt(st.mois_probe_next_due)}, beim nächsten ruhigen Befeuchterlauf`;
-                else                             p = 'Aktiv – Termin wird berechnet …';
-                if (st.mois_probe_result) p += ` · Zuletzt: ${st.mois_probe_result}`;
-                pe.textContent = p;
+                if (!st.mois_dry_max_secs) p = 'Aus';
+                else if (st.mois_fault)    p = 'Befeuchter gesperrt – nach dem Nachfüllen im Dashboard freigeben';
+                else                       p = `Aktiv · Fehlschläge in Folge: ${st.mois_run_fails || 0} von 3`;
+                if (st.mois_run_result) p += ` · Letzter Lauf: ${st.mois_run_result}`;
+                de.textContent = p;
             }
         } catch (e) { /* nicht kritisch */ }
     }

@@ -20,7 +20,8 @@ from app.core.sensors import SensorManager
 from app.core.gpio_manager import GpioManager
 from app.core.program_runner import ProgramRunner
 from app.core.air_exchange import AirExchange, ACTIVE, ENDED, IDLE
-from app.core.humidifier_probe import HumidifierProbe, PULSE, SETTLE, FAILED
+from app.core.humidifier_check import HumidifierCheck
+from app.db.archive_maintenance import ArchiveMaintenance
 from app.db.archive_writer import ArchiveWriter
 from app.utils.physics import outside_is_wetter, outside_is_drier
 
@@ -34,6 +35,10 @@ MODE_MEASURE_ONLY  = 0   # Nur messen, nichts schalten
 MODE_AUTO          = 1   # Volle Regelung (Temp + Hum)
 MODE_TEMP_ONLY     = 2   # Nur Temperaturregelung
 MODE_MANUAL        = 3   # Manuell — kein automatisches Schalten
+
+# Befeuchtersperre nach dem Kühlen: so weit unter der Einschaltschwelle
+# darf der Befeuchter trotzdem einschalten [%rF]
+MOIS_LOCK_BYPASS_PCT = 3.0
 
 
 class ReifpiController:
@@ -57,7 +62,7 @@ class ReifpiController:
         compressor_protect_secs: int = 300,
         rate_window_secs: int = 90,
         air_exchange: AirExchange | None = None,
-        humidifier_probe: HumidifierProbe | None = None,
+        archive_maintenance: ArchiveMaintenance | None = None,
     ) -> None:
         self._state          = state
         self._state_mgr      = state_manager
@@ -70,7 +75,8 @@ class ReifpiController:
         self._comp_protect   = compressor_protect_secs
         self._rate_window    = rate_window_secs
         self._air            = air_exchange   # None = kein geplanter Luftwechsel
-        self._probe          = humidifier_probe   # None = kein Befeuchtertest
+        self._arch_maint     = archive_maintenance   # None = nicht verdichten
+        self._mois_check     = HumidifierCheck()
         # Messverlauf Innensensor für die Steigung: (timestamp, temp, hum)
         self._history: deque[tuple[float, float, float]] = deque()
 
@@ -138,21 +144,21 @@ class ReifpiController:
         # 3. Regelung oder Safe-Mode
         if self._state.safe_mode:
             self._cancel_air_exchange()
-            self._cancel_probe()
+            self._mois_check.reset(self._state)
             self._apply_safe_mode()
         elif self._state.mode == MODE_MEASURE_ONLY:
             self._cancel_air_exchange()
-            self._cancel_probe()
+            self._mois_check.reset(self._state)
             self._all_relays_off()
         elif self._state.mode == MODE_MANUAL:
             self._cancel_air_exchange()   # Im Manuell-Modus keine automatische Regelung
-            self._cancel_probe()
+            self._mois_check.reset(self._state)
         else:
             # 4. Reifeprogramm prüfen — neue Sollwerte sofort speichern,
             #    sonst setzt reload_config() sie im nächsten Zyklus zurück
             if self._programs.check_and_advance(self._state):
                 self._state_mgr.persist_config(self._state)
-            # 5. Regeln (inkl. Luftwechsel, Befeuchtertest, Trockenlauf-Schutz)
+            # 5. Regeln (inkl. Luftwechsel, Trockenlauf-Schutz)
             self._regulate_step(time.time())
 
         # 6. GPIO-Ausgänge setzen
@@ -164,28 +170,46 @@ class ReifpiController:
         # 8. Archiv-Buffer befüllen + ggf. flushen (SD, gebatcht)
         self._archive.add(self._state)
         self._archive.maybe_flush()
+        if self._arch_maint is not None:
+            try:
+                self._arch_maint.maybe_run(time.time(), self._notifier)
+            except Exception as e:
+                logger.error(f"Archiv-Wartung fehlgeschlagen: {e}", exc_info=True)
 
     def _regulate_step(self, now: float) -> None:
         """
         Regeln; ein laufender Luftwechsel erzwingt danach Frischluft + Umluft
-        (die Regelung gleicht weiter aus), ein Befeuchtertest seinen Puls
-        ohne Frischluft. Der Test sieht dabei, ob die Regelung den Befeuchter
-        gerade einschalten will. Zum Schluss der Trockenlauf-Schutz.
+        (die Regelung gleicht weiter aus). Zum Schluss der Trockenlauf-Schutz.
         """
-        air   = self._update_air_exchange(now)
+        air = self._update_air_exchange(now)
         self._regulate()
-        probe = self._update_probe(now)
-        s = self._state
         if air == ACTIVE:
-            s.relay_fana = True
-            s.relay_fanu = True
-        elif probe in (PULSE, SETTLE):
-            s.relay_mois = probe == PULSE
-            s.relay_fana = False
-            s.relay_fanu = True
-            if probe == SETTLE:
-                s.mois_last_off = s.mois_probe_pulse_end
+            self._state.relay_fana = True
+            self._state.relay_fanu = True
+        self._apply_circulation(now)
         self._check_humidifier(now)
+
+    def _apply_circulation(self, now: float) -> None:
+        """
+        Umluft-Intervall: Stand die Umluft circ_interval_min lang still, läuft
+        sie circ_secs — sonst steht die Luft zwischen den Kühlzyklen und die
+        Oberfläche der Ware bleibt feucht (Schimmel).
+        """
+        s = self._state
+        if s.circ_end is not None:
+            if now < s.circ_end:
+                s.relay_fanu = True
+                return
+            s.circ_end = None
+            s.fanu_last_on = now
+            logger.info("Umluft-Intervall beendet")
+        if s.relay_fanu or s.fanu_last_on is None:
+            s.fanu_last_on = now
+            return
+        if s.circ_interval_min and now - s.fanu_last_on >= s.circ_interval_min * 60:
+            s.circ_end = now + s.circ_secs
+            s.relay_fanu = True
+            logger.info(f"Umluft-Intervall: AN für {s.circ_secs} s")
 
     # ── Sensor-Lesen ─────────────────────────────────────────────────────────
 
@@ -222,47 +246,19 @@ class ReifpiController:
     # ── Trockenlauf-Schutz Befeuchter ─────────────────────────────────────────
 
     def _check_humidifier(self, now: float) -> None:
-        """
-        Läuft der Befeuchter ununterbrochen mois_dry_check_min Minuten, ohne
-        dass die Feuchte (ab ihrem Tiefstwert in dieser Zeit) um mindestens
-        mois_dry_min_rise steigt, ist vermutlich der Wassertank leer:
-        Befeuchter sperren und melden. Der Tiefstwert als Bezug verhindert
-        Fehlalarme, wenn z.B. der Kompressor anfangs noch kräftig trocknet.
-        """
-        s = self._state
-        if (s.mois_dry_check_min <= 0 or s.mois_fault
-                or not s.relay_mois or s.hum_intern is None):
-            s.mois_on_since   = None
-            s.mois_on_min_hum = None
-            return
-
-        if s.mois_on_since is None:
-            s.mois_on_since   = now
-            s.mois_on_min_hum = s.hum_intern
-            return
-        s.mois_on_min_hum = min(s.mois_on_min_hum, s.hum_intern)
-
-        if now - s.mois_on_since < s.mois_dry_check_min * 60:
-            return
-        rise = s.hum_intern - s.mois_on_min_hum
-        if rise >= s.mois_dry_min_rise:
-            return
-
-        de = lambda v: f"{v:.1f}".replace(".", ",")
-        self._set_mois_fault(now, (
-            f"Befeuchter lief {s.mois_dry_check_min} min, die Luftfeuchte stieg "
-            f"nur um {de(rise)} %rF ({de(s.mois_on_min_hum)} → {de(s.hum_intern)} %)"
-        ))
+        """Wirkt der Befeuchter nicht (Tank leer?): sperren und melden."""
+        reason = self._mois_check.update(self._state, now)
+        if reason:
+            self._set_mois_fault(now, reason)
 
     def _set_mois_fault(self, now: float, reason: str) -> None:
         """Befeuchter sperren (übersteht Neustarts) und melden."""
         s = self._state
         logger.error(f"Trockenlauf-Schutz: {reason}")
+        self._mois_check.reset(s)
         s.mois_fault        = True
         s.mois_fault_since  = now
         s.mois_fault_reason = reason
-        s.mois_on_since     = None
-        s.mois_on_min_hum   = None
         s.relay_mois        = False
         s.mois_last_off     = now
         self._state_mgr.persist_runtime(mois_fault_since=now)
@@ -286,10 +282,7 @@ class ReifpiController:
             s.mois_fault        = False
             s.mois_fault_since  = 0.0
             s.mois_fault_reason = ""
-            s.mois_on_since     = None
-            s.mois_on_min_hum   = None
-            if self._probe is not None:
-                self._probe.after_reset(s, time.time())
+            self._mois_check.after_reset(s)
             self._state_mgr.persist_runtime(mois_fault_since=0)
             self._state_mgr.write_state_file(s)
             logger.info("Befeuchter wieder freigegeben.")
@@ -310,29 +303,6 @@ class ReifpiController:
         if self._air is not None and self._state.air_active:
             self._air.cancel(self._state, time.time())
             self._state.relay_fana = False
-
-    def _update_probe(self, now: float) -> str:
-        """Befeuchtertest (PULSE/SETTLE: Aufrufer erzwingt die Relais)."""
-        if self._probe is None:
-            return IDLE
-        if self._state.mode != MODE_AUTO:
-            self._cancel_probe()
-            return IDLE
-        result = self._probe.update(self._state, now)
-        if result == FAILED:
-            s = self._state
-            self._set_mois_fault(now, (
-                f"Befeuchtertest: Nach {s.mois_probe_secs} s Befeuchten stieg die "
-                f"absolute Feuchte zweimal hintereinander kaum "
-                f"({s.mois_probe_result.replace('kein Anstieg ', '').strip('()')}, "
-                f"nötig {str(s.mois_probe_min_rise).replace('.', ',')} g/m³)"
-            ))
-            return IDLE
-        return result
-
-    def _cancel_probe(self) -> None:
-        if self._probe is not None:
-            self._probe.cancel(self._state, time.time())
 
     # ── Regellogik ────────────────────────────────────────────────────────────
 
@@ -398,6 +368,8 @@ class ReifpiController:
             else:
                 logger.info(f"Kühlung AN: {temp}°C > {cool_on_at}°C")
                 s.relay_cool           = True
+                if s.mois_secs_cool_start and s.mode == MODE_AUTO and not s.relay_mois:
+                    s.mois_cool_pulse_end = now + s.mois_secs_cool_start
                 s.compressor_protected = False
                 self._heat_off()
 
@@ -439,6 +411,10 @@ class ReifpiController:
         Befeuchter (MOIS):
             Hum < Soll - hum_hyst_mois           → AN (nach min_off_secs_mois)
             Prognose ≥ Soll - hum_offset_mois    → AUS
+            Während des Kühlens und lock_secs_mois_after_cool danach gesperrt,
+            außer die Feuchte liegt MOIS_LOCK_BYPASS_PCT unter der Einschaltschwelle.
+            Beim Kühlstart läuft er mois_secs_cool_start mit (gegen den
+            Feuchteabfall am Verdampfer).
 
         Frischluft (FANA) — Basis:
             Hum > Soll + hum_hyst_fana → AN (Entfeuchten)
@@ -462,15 +438,25 @@ class ReifpiController:
         if s.mois_fault:
             # Trockenlauf erkannt: gesperrt bis zur Freigabe im Dashboard
             s.relay_mois = False
-        elif s.mois_probe_active:
-            # Befeuchtertest steuert Befeuchter und Frischluft selbst
-            s.relay_fanu = True
-            return
+        elif s.mois_cool_pulse_end:
+            # Mitlauf beim Kühlstart, danach aus (Sperre nach dem Kühlen greift)
+            if time.time() < s.mois_cool_pulse_end:
+                if not s.relay_mois:
+                    logger.info(f"Befeuchter AN: Mitlauf beim Kühlstart ({s.mois_secs_cool_start} s)")
+                s.relay_mois = True
+            else:
+                s.mois_cool_pulse_end = 0.0
+                if s.relay_mois:
+                    logger.info("Befeuchter AUS: Mitlauf beim Kühlstart beendet")
+                    s.mois_last_off = time.time()
+                s.relay_mois = False
         elif hum < mois_on_at:
             if s.relay_mois:
                 pass
             elif s.min_off_secs_mois and time.time() - s.mois_last_off < s.min_off_secs_mois:
                 logger.debug("Befeuchter gesperrt (Mindestpause)")
+            elif self._mois_locked_by_cooling(hum, mois_on_at):
+                logger.debug("Befeuchter gesperrt (Kühlen)")
             else:
                 logger.info(f"Befeuchter AN: {hum}%rF < {mois_on_at}%rF")
                 s.relay_mois = True
@@ -508,6 +494,18 @@ class ReifpiController:
             self._state.relay_fana
         )
         self._state.relay_fanu = any_active
+
+    def _mois_locked_by_cooling(self, hum: float, mois_on_at: float) -> bool:
+        """
+        Beim Kühlen fällt die Feuchte kurz, weil der Verdampfer kondensiert —
+        bis einige Minuten nach Kühlende. Befeuchten wäre dann umsonst (das
+        Wasser schlägt sich am Verdampfer nieder, der Rest wird hinterher
+        weggelüftet); die Feuchte erholt sich von selbst.
+        """
+        s = self._state
+        if not s.lock_secs_mois_after_cool or hum < mois_on_at - MOIS_LOCK_BYPASS_PCT:
+            return False
+        return s.relay_cool or time.time() - s.cool_last_off < s.lock_secs_mois_after_cool
 
     def _apply_aht21_correction(self) -> None:
         """
@@ -639,9 +637,6 @@ class ReifpiController:
             if self._air is not None and "air_interval_h" in kwargs:
                 self._state.air_next_due = None
                 self._air.schedule(self._state, time.time())
-            if self._probe is not None and "mois_probe_interval_h" in kwargs:
-                self._state.mois_probe_next_due = None
-                self._probe.schedule(self._state, time.time())
             self._state_mgr.persist_config(self._state)
             self._state_mgr.write_state_file(self._state)
 

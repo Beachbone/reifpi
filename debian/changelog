@@ -1,3 +1,64 @@
+reifpi (0.1.18) unstable; urgency=medium
+
+  * Umluft-Intervall: Steht die Umluft circ_interval_min (Standard 20 min)
+    still, läuft sie circ_secs (Standard 120 s), damit die Luft zwischen
+    den Kühlzyklen nicht steht. Einstellbar unter Einstellungen → Umluft,
+    Intervall 0 = aus. Schema v15.
+
+ -- Jürgen Auerbach <J.Auerbach@b50.de>  Sat, 05 Dec 2026 17:43:08 +0100
+
+reifpi (0.1.17) unstable; urgency=medium
+
+  * Archiv in zwei Stufen: Rohdaten (alle 10 s) bleiben arch_raw_days Tage
+    (Standard 14), ältere werden zu 5-min-Blöcken verdichtet
+    (state_archive_agg): je Messwert Mittel, Minimum und Maximum mit
+    Zeitpunkt, je Relais Laufzeit und Starts. Verdichtete Daten bleiben
+    unbegrenzt (ca. 37 MB pro Jahr). Verdichtet wird stündlich in
+    Portionen von höchstens 6 h Rohdaten.
+  * Meldung, wenn der freie Speicher unter arch_min_free_mb (Standard
+    500 MB) fällt.
+  * Einstellungen → System: Archiv komplett löschen (mit Rückfrage).
+  * Diagramme setzen verdichtete Daten und Rohdaten zusammen, zeigen bei
+    verdichteten Daten die Spitzen als Band; "Alle Daten" ohne Grenze.
+  * arch_handling (Höchstzahl Einträge) entfällt. Schema v14.
+
+ -- Jürgen Auerbach <J.Auerbach@b50.de>  Fri, 04 Dec 2026 08:08:38 +0100
+
+reifpi (0.1.16) unstable; urgency=medium
+
+  * Trockenlauf-Schutz neu: Jeder Befeuchterlauf wird bewertet. Die absolute
+    Feuchte muss vom Einschalten bis 1 min nach dem Abschalten um
+    mois_dry_min_rise steigen (jetzt g/m³, Standard 0,2); drei Läufe ohne
+    Anstieg hintereinander sperren den Befeuchter. Läuft er
+    mois_dry_max_secs (Standard 120 s, 0 = aus) am Stück ohne Anstieg über
+    den Tiefstwert, wird sofort gesperrt. Läufe mit Kühlen, Frischluft oder
+    Luftwechsel werden nicht gewertet.
+  * Der eigene Befeuchtertest (mois_probe_*) und die Prüfzeit in Minuten
+    (mois_dry_check_min) entfallen. Schema v13.
+
+ -- Jürgen Auerbach <J.Auerbach@b50.de>  Thu, 03 Dec 2026 22:34:49 +0100
+
+reifpi (0.1.15) unstable; urgency=medium
+
+  * Befeuchter-Mitlauf beim Kühlstart (mois_secs_cool_start, Standard 20 s,
+    0 = aus): Beim Einschalten der Kühlung läuft der Befeuchter kurz mit,
+    um dem starken Feuchteabfall am Verdampfer entgegenzuwirken. Danach
+    gilt die Sperre nach dem Kühlen. Läuft der Befeuchter schon, regelt er
+    normal weiter. Schema v12.
+
+ -- Jürgen Auerbach <J.Auerbach@b50.de>  Thu, 03 Dec 2026 06:46:37 +0100
+
+reifpi (0.1.14) unstable; urgency=medium
+
+  * Befeuchtersperre nach dem Kühlen (lock_secs_mois_after_cool, Standard
+    600 s, 0 = aus): Beim Kühlen fällt die Feuchte kurz, weil der Verdampfer
+    kondensiert, und erholt sich danach von selbst. Bisher sprang der
+    Befeuchter in jedem Kühlzyklus an, das Wasser schlug sich am Verdampfer
+    nieder und wurde danach weggelüftet. Liegt die Feuchte 3 %rF unter der
+    Einschaltschwelle, darf er trotzdem einschalten. Schema v11.
+
+ -- Jürgen Auerbach <J.Auerbach@b50.de>  Tue, 01 Dec 2026 22:51:49 +0100
+
 reifpi (0.1.13) unstable; urgency=medium
 
   * Solltemperatur −2–40 °C (vorher −50–60 °C) in Einstellungen,

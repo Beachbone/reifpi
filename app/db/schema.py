@@ -65,22 +65,24 @@ CREATE TABLE IF NOT EXISTS config (
     air_last_exchange       REAL    NOT NULL DEFAULT 0,
     -- Laufzeitwert: letzter erfolgreicher Luftwechsel (Unix-Zeit)
 
-    -- Trockenlauf-Schutz Befeuchter (mois_dry_check_min = 0: aus)
-    mois_dry_check_min      INTEGER NOT NULL DEFAULT 15,
-    -- so lange ununterbrochen an ...
-    mois_dry_min_rise       REAL    NOT NULL DEFAULT 1.0,
-    -- ... und weniger Anstieg [%rF] → Befeuchter sperren + melden
+    -- Umluft-Intervall (circ_interval_min = 0: aus)
+    circ_interval_min       INTEGER NOT NULL DEFAULT 20,
+    -- min: Umluft läuft spätestens nach so langer Pause ...
+    circ_secs               INTEGER NOT NULL DEFAULT 120,
+    -- s: ... für diese Dauer (gegen stehende Luft)
+
+    -- Trockenlauf-Schutz Befeuchter (mois_dry_max_secs = 0: aus)
+    mois_dry_max_secs       INTEGER NOT NULL DEFAULT 120,
+    -- s: längster Lauf am Stück ohne Anstieg ...
+    mois_dry_min_rise       REAL    NOT NULL DEFAULT 0.2,
+    -- ... Mindestanstieg [g/m³ abs. Feuchte], auch je Lauf (3 Fehlschläge in Folge)
+    -- → Befeuchter sperren + melden
     mois_fault_since        REAL    NOT NULL DEFAULT 0,
     -- Laufzeitwert: Sperre seit (Unix-Zeit), 0 = frei
-
-    -- Befeuchtertest im Befeuchterlauf (mois_probe_interval_h = 0: aus)
-    mois_probe_interval_h   INTEGER NOT NULL DEFAULT 2,
-    mois_probe_secs         INTEGER NOT NULL DEFAULT 40,
-    -- Mindestlaufzeit des geprüften Befeuchterlaufs [s] ...
-    mois_probe_min_rise     REAL    NOT NULL DEFAULT 0.5,
-    -- ... muss die absolute Feuchte so weit heben [g/m³]
-    mois_probe_last         REAL    NOT NULL DEFAULT 0,
-    -- Laufzeitwert: letzter bestandener Test (Unix-Zeit)
+    lock_secs_mois_after_cool INTEGER NOT NULL DEFAULT 600,
+    -- s: Befeuchter gesperrt während und nach dem Kühlen (0 = aus)
+    mois_secs_cool_start    INTEGER NOT NULL DEFAULT 20,
+    -- s: Befeuchter läuft beim Kühlstart mit (0 = aus)
 
     -- Steuerung
     refreshrate             INTEGER NOT NULL DEFAULT 30,
@@ -88,7 +90,11 @@ CREATE TABLE IF NOT EXISTS config (
     email_sleep             INTEGER NOT NULL DEFAULT 60,
     -- Minuten Mindestabstand zwischen E-Mails
     arch_handling           INTEGER NOT NULL DEFAULT 12000,
-    -- Max. Archiv-Einträge (0 = unbegrenzt)
+    -- ungenutzt seit v14 (früher: max. Archiv-Einträge)
+    arch_raw_days           INTEGER NOT NULL DEFAULT 14,
+    -- Rohdaten (alle 10 s) so viele Tage, danach zu 5-min-Blöcken verdichtet
+    arch_min_free_mb        INTEGER NOT NULL DEFAULT 500,
+    -- Meldung, wenn weniger freier Speicher [MB]
 
     -- GPIO-Pins
     gpio_pin_fanu           INTEGER NOT NULL DEFAULT 27,
@@ -182,6 +188,37 @@ CREATE INDEX IF NOT EXISTS idx_state_archive_timestamp
     ON state_archive (timestamp)
 """
 
+# ── Verdichtetes Archiv (ältere Rohdaten in 5-min-Blöcken) ───────────────────
+AGG_BUCKET_SECS = 300
+AGG_VALUES = (
+    "temp_intern", "hum_intern", "abs_hum_intern",
+    "temp_extern", "hum_extern", "abs_hum_extern",
+)
+AGG_RELAYS = ("heat", "cool", "mois", "fanu", "fana")
+
+# Je Messwert: Mittel, Minimum und Maximum mit Zeitpunkt (Spitzen bleiben
+# erhalten); je Relais: Laufzeit [s] und Starts im Block.
+TABLE_STATE_ARCHIVE_AGG = (
+    "CREATE TABLE IF NOT EXISTS state_archive_agg (\n"
+    "    ts              REAL    PRIMARY KEY,   -- Blockbeginn (Unix-Zeit)\n"
+    "    n               INTEGER NOT NULL,      -- Messungen im Block\n"
+    "    mode            INTEGER NOT NULL,\n"
+    "    riping_pgm      INTEGER NOT NULL DEFAULT 0,\n"
+    "    riping_step     INTEGER NOT NULL DEFAULT 0,\n"
+    "    target_temp     REAL    NOT NULL,\n"
+    "    target_hum      REAL    NOT NULL,\n"
+    "    weight          REAL,\n"
+    + "".join(
+        f"    {v}_avg REAL, {v}_min REAL, {v}_min_ts REAL, {v}_max REAL, {v}_max_ts REAL,\n"
+        for v in AGG_VALUES
+    )
+    + ",\n".join(
+        f"    relay_{r}_secs INTEGER NOT NULL DEFAULT 0, relay_{r}_starts INTEGER NOT NULL DEFAULT 0"
+        for r in AGG_RELAYS
+    )
+    + "\n)"
+)
+
 # ── Reifeprogramme ────────────────────────────────────────────────────────────
 TABLE_RIPING_PGMS = """
 CREATE TABLE IF NOT EXISTS riping_pgms (
@@ -236,6 +273,7 @@ ALL_TABLES = [
     TABLE_CONFIG,
     TABLE_STATE_ARCHIVE,
     TABLE_STATE_ARCHIVE_IDX,
+    TABLE_STATE_ARCHIVE_AGG,
     TABLE_RIPING_PGMS,
     TABLE_RIPING_STEPS,
     TABLE_RIPING_ARCHIVE,

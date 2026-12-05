@@ -49,6 +49,7 @@ def make(interval_h=24):
     s.air_interval_h, s.air_duration_min, s.air_short_pct = interval_h, 5, 50
     s.air_abort_temp_k, s.air_abort_hum_pct = 2.0, 10.0
     s.abs_hum_threshold = 0.5
+    s.lock_secs_mois_after_cool = 0     # Befeuchten während des Kühlens zulassen
     set_climate(s, 15.0, 77.0)
     s.air_last_exchange = T0 - 25 * H   # überfällig
     return db, ctrl, s

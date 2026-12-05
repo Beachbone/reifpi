@@ -102,44 +102,10 @@ class ArchiveWriter:
                 entries,
             )
             logger.debug(f"Archiv: {len(entries)} Einträge geschrieben.")
-            self._trim_archive()
         except Exception as e:
             logger.error(f"Archiv-Flush fehlgeschlagen: {e}")
             # Buffer nicht verloren — beim nächsten flush() erneut versuchen
             self._buffer = entries + self._buffer
-
-    def _trim_archive(self) -> None:
-        """Löscht älteste Einträge wenn max_entries überschritten."""
-        try:
-            max_entries = self._db.fetchscalar(
-                "SELECT arch_handling FROM config WHERE id = 1",
-                default=12000,
-            )
-            if not max_entries or max_entries <= 0:
-                return
-
-            count = self._db.fetchscalar(
-                "SELECT COUNT(*) FROM state_archive",
-                default=0,
-            )
-            if count <= max_entries:
-                return
-
-            to_delete = count - max_entries
-            self._db.execute(
-                """
-                DELETE FROM state_archive
-                WHERE id IN (
-                    SELECT id FROM state_archive
-                    ORDER BY timestamp ASC
-                    LIMIT ?
-                )
-                """,
-                (to_delete,),
-            )
-            logger.info(f"Archiv: {to_delete} alte Einträge gelöscht.")
-        except Exception as e:
-            logger.warning(f"Archiv-Trim fehlgeschlagen: {e}")
 
     @property
     def buffer_size(self) -> int:

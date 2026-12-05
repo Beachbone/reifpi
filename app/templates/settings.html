@@ -98,28 +98,24 @@
                         <label for="cfgMinOffMois">Mindestpause <span class="sp-unit">s</span></label>
                         <input type="number" id="cfgMinOffMois" data-stepper inputmode="numeric" step="10" min="0" max="3600">
                     </div>
-                    <p class="sp-rule">Trockenlauf-Schutz: Läuft der Befeuchter so lange am Stück, ohne dass die Feuchte um den Mindestanstieg steigt, wird er gesperrt und gemeldet (Wassertank leer?). Prüfzeit 0 = aus.</p>
                     <div class="sp-field">
-                        <label for="cfgMoisDryCheck">Trockenlauf-Prüfzeit <span class="sp-unit">min</span></label>
-                        <input type="number" id="cfgMoisDryCheck" data-stepper inputmode="numeric" step="1" min="0" max="240">
+                        <label for="cfgLockMoisAfterCool">Gesperrt nach Kühlende <span class="sp-unit">s</span></label>
+                        <input type="number" id="cfgLockMoisAfterCool" data-stepper inputmode="numeric" step="60" min="0" max="7200">
                     </div>
                     <div class="sp-field">
-                        <label for="cfgMoisDryRise">Mindestanstieg <span class="sp-unit">%rF</span></label>
-                        <input type="number" id="cfgMoisDryRise" data-stepper inputmode="decimal" step="0.5" min="0.5" max="20">
+                        <label for="cfgMoisCoolStart">Mitlauf bei Kühlstart <span class="sp-unit">s</span></label>
+                        <input type="number" id="cfgMoisCoolStart" data-stepper inputmode="numeric" step="5" min="0" max="600">
                     </div>
-                    <p class="sp-rule">Befeuchtertest: Schaltet die Regelung den Befeuchter ein und ist es ruhig (Kühlen/Heizen seit 5 min aus, keine Frischluft), läuft er mindestens die Testdauer, danach wird 1 min ohne Befeuchter nachgemessen. Steigt die absolute Feuchte zweimal hintereinander nicht um den Mindestanstieg, wird er gesperrt und gemeldet. Kein eigener Puls – es wird nur befeuchtet, wenn die Regelung es ohnehin will. 0 h = aus.</p>
-                    <p class="sp-status" id="probeStatus" aria-live="polite">—</p>
+                    <p class="sp-rule">Beim Kühlen fällt die Feuchte kurz und erholt sich danach von selbst. Deshalb läuft der Befeuchter beim Kühlstart nur die Mitlaufzeit und bleibt dann während des Kühlens und die Sperrzeit danach aus, außer die Feuchte liegt 3 %rF unter der Einschaltschwelle. 0 = aus.</p>
+                    <p class="sp-rule">Trockenlauf-Schutz: Läuft der Befeuchter, muss die absolute Feuchte steigen. Jeder Lauf wird bis 1 min nach dem Abschalten gemessen; steigt sie dreimal hintereinander nicht um den Mindestanstieg, wird der Befeuchter gesperrt und gemeldet (Wassertank leer?). Ebenso sofort, wenn er länger als die Höchstlaufzeit am Stück läuft, ohne dass sie steigt. Läufe mit Kühlen oder Frischluft werden nicht gewertet. Höchstlaufzeit 0 = aus.</p>
+                    <p class="sp-status" id="dryStatus" aria-live="polite">—</p>
                     <div class="sp-field">
-                        <label for="cfgProbeInterval">Höchstens alle <span class="sp-unit">h</span></label>
-                        <input type="number" id="cfgProbeInterval" data-stepper inputmode="numeric" step="1" min="0" max="168">
-                    </div>
-                    <div class="sp-field">
-                        <label for="cfgProbeSecs">Testdauer <span class="sp-unit">s</span></label>
-                        <input type="number" id="cfgProbeSecs" data-stepper inputmode="numeric" step="10" min="10" max="600">
+                        <label for="cfgMoisDryMax">Höchstlaufzeit ohne Anstieg <span class="sp-unit">s</span></label>
+                        <input type="number" id="cfgMoisDryMax" data-stepper inputmode="numeric" step="10" min="0" max="3600">
                     </div>
                     <div class="sp-field">
-                        <label for="cfgProbeRise">Mindestanstieg <span class="sp-unit">g/m³ abs. Feuchte</span></label>
-                        <input type="number" id="cfgProbeRise" data-stepper inputmode="decimal" step="0.05" min="0.05" max="5">
+                        <label for="cfgMoisDryRise">Mindestanstieg <span class="sp-unit">g/m³ abs. Feuchte</span></label>
+                        <input type="number" id="cfgMoisDryRise" data-stepper inputmode="decimal" step="0.05" min="0.05" max="5">
                     </div>
                 </section>
 
@@ -155,6 +151,19 @@
                     <div class="sp-field">
                         <label for="cfgAirAbortHum">Abbruch bei Feuchte­änderung <span class="sp-unit">%rF</span></label>
                         <input type="number" id="cfgAirAbortHum" data-stepper inputmode="numeric" step="1" min="1" max="50">
+                    </div>
+                </section>
+
+                <section class="sp-card" aria-labelledby="h-circ">
+                    <h2 id="h-circ"><img src="{{ url_for('static', filename='icons/tornado.png') }}" alt="" class="sp-icon">Umluft</h2>
+                    <p class="sp-rule">Die Umluft läuft mit Kühlen, Heizen, Befeuchten und Frischluft. Steht sie länger als das Intervall still, läuft sie für die eingestellte Dauer, damit die Luft nicht steht. Intervall 0 = aus.</p>
+                    <div class="sp-field">
+                        <label for="cfgCircInterval">Intervall <span class="sp-unit">min</span></label>
+                        <input type="number" id="cfgCircInterval" data-stepper inputmode="numeric" step="5" min="0" max="240">
+                    </div>
+                    <div class="sp-field">
+                        <label for="cfgCircSecs">Dauer <span class="sp-unit">s</span></label>
+                        <input type="number" id="cfgCircSecs" data-stepper inputmode="numeric" step="30" min="10" max="1800">
                     </div>
                 </section>
 
@@ -312,17 +321,26 @@
             <div class="sp-cards">
                 <section class="sp-card" aria-labelledby="h-arch">
                     <h2 id="h-arch"><img src="{{ url_for('static', filename='icons/database.png') }}" alt="" class="sp-icon">Archiv</h2>
-                    <p class="sp-rule">Ältere Einträge werden gelöscht. Bei einer Messung alle 10 s sind 8 640 Einträge ein Tag, 259 200 etwa 30 Tage.</p>
+                    <p class="sp-rule">Rohdaten (alle 10 s) bleiben die eingestellten Tage. Danach werden sie zu 5-Minuten-Blöcken verdichtet: Mittelwert, Minimum und Maximum mit Zeitpunkt, Laufzeit und Starts je Relais. Verdichtete Daten bleiben unbegrenzt; wird der freie Speicher knapp, kommt eine Meldung.</p>
                     <div class="sp-field">
-                        <label for="cfgArchHandling">Höchstzahl Einträge</label>
-                        <input type="number" id="cfgArchHandling" data-stepper inputmode="numeric" step="1000" min="100" max="1000000">
+                        <label for="cfgArchRawDays">Rohdaten aufbewahren <span class="sp-unit">Tage</span></label>
+                        <input type="number" id="cfgArchRawDays" data-stepper inputmode="numeric" step="1" min="1" max="3650">
+                    </div>
+                    <div class="sp-field">
+                        <label for="cfgArchMinFree">Melden unter freiem Speicher <span class="sp-unit">MB</span></label>
+                        <input type="number" id="cfgArchMinFree" data-stepper inputmode="numeric" step="100" min="50" max="100000">
                     </div>
                     <dl class="sp-dbinfo">
-                        <div><dt>Einträge gesamt</dt><dd id="dbTotal">—</dd></div>
-                        <div><dt>Letzte 24 h</dt><dd id="dbLast24h">—</dd></div>
+                        <div><dt>Rohdaten</dt><dd id="dbTotal">—</dd></div>
+                        <div><dt>Rohdaten ab</dt><dd id="dbRawOldest">—</dd></div>
+                        <div><dt>Verdichtete Blöcke</dt><dd id="dbAggTotal">—</dd></div>
                         <div><dt>Ältester Eintrag</dt><dd id="dbOldest">—</dd></div>
                         <div><dt>Neuester Eintrag</dt><dd id="dbNewest">—</dd></div>
+                        <div><dt>Datenbank</dt><dd id="dbSize">—</dd></div>
+                        <div><dt>Freier Speicher</dt><dd id="dbFree">—</dd></div>
                     </dl>
+                    <p class="sp-rule">Für einen sauberen Neustart lässt sich das gesamte Archiv löschen. Einstellungen und Reifeprogramme bleiben erhalten.</p>
+                    <button type="button" class="sp-secondary" id="btnPurgeArchive">Archiv komplett löschen …</button>
                 </section>
             </div>
         </section>

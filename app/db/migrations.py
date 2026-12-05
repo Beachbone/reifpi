@@ -13,7 +13,7 @@ from app.db.schema import ALL_TABLES
 
 logger = logging.getLogger(__name__)
 
-CURRENT_SCHEMA_VERSION = 10
+CURRENT_SCHEMA_VERSION = 15
 
 # Spalten der Nachlauf-Kompensation (v7) — alle mit Default 0 = aus
 _V7_COLUMNS = (
@@ -53,6 +53,32 @@ _V10_COLUMNS = (
     ("mois_probe_secs",       "INTEGER", "40"),
     ("mois_probe_min_rise",   "REAL",    "0.5"),
     ("mois_probe_last",       "REAL",    "0"),
+)
+
+# Befeuchtersperre nach dem Kühlen (v11): (Name, Typ, Default)
+_V11_COLUMNS = (
+    ("lock_secs_mois_after_cool", "INTEGER", "600"),
+)
+
+# Befeuchter-Mitlauf beim Kühlstart (v12): (Name, Typ, Default)
+_V12_COLUMNS = (
+    ("mois_secs_cool_start", "INTEGER", "20"),
+)
+
+# Trockenlauf-Schutz je Befeuchterlauf (v13): (Name, Typ, Default)
+_V13_COLUMNS = (
+    ("mois_dry_max_secs", "INTEGER", "120"),
+)
+
+# Archiv: Rohdaten-Tage + Speicherwarnung (v14): (Name, Typ, Default)
+_V14_COLUMNS = (
+    ("arch_raw_days",    "INTEGER", "14"),
+    ("arch_min_free_mb", "INTEGER", "500"),
+)
+
+_V15_COLUMNS = (
+    ("circ_interval_min", "INTEGER", "20"),
+    ("circ_secs",         "INTEGER", "120"),
 )
 
 
@@ -103,6 +129,21 @@ def apply_migrations(db: Database, default_config: dict) -> None:
         if current_version < 10:
             _migrate_v9_to_v10(db)
             _set_schema_version(db, 10)
+        if current_version < 11:
+            _migrate_v10_to_v11(db)
+            _set_schema_version(db, 11)
+        if current_version < 12:
+            _migrate_v11_to_v12(db)
+            _set_schema_version(db, 12)
+        if current_version < 13:
+            _migrate_v12_to_v13(db)
+            _set_schema_version(db, 13)
+        if current_version < 14:
+            _migrate_v13_to_v14(db)
+            _set_schema_version(db, 14)
+        if current_version < 15:
+            _migrate_v14_to_v15(db)
+            _set_schema_version(db, 15)
         logger.info("Migration abgeschlossen.")
 
     logger.info(f"Datenbankschema Version {CURRENT_SCHEMA_VERSION} — OK.")
@@ -237,6 +278,64 @@ def _migrate_v9_to_v10(db: Database) -> None:
             logger.info(f"Migration v10: {col} Spalte hinzugefügt.")
         except Exception as e:
             logger.warning(f"Migration v10 ({col}) übersprungen: {e}")
+
+
+def _migrate_v10_to_v11(db: Database) -> None:
+    """v10 → v11: Befeuchtersperre nach dem Kühlen."""
+    for col, sql_type, default in _V11_COLUMNS:
+        try:
+            db.execute(f"ALTER TABLE config ADD COLUMN {col} {sql_type} NOT NULL DEFAULT {default}")
+            logger.info(f"Migration v11: {col} Spalte hinzugefügt.")
+        except Exception as e:
+            logger.warning(f"Migration v11 ({col}) übersprungen: {e}")
+
+
+def _migrate_v11_to_v12(db: Database) -> None:
+    """v11 → v12: Befeuchter-Mitlauf beim Kühlstart."""
+    for col, sql_type, default in _V12_COLUMNS:
+        try:
+            db.execute(f"ALTER TABLE config ADD COLUMN {col} {sql_type} NOT NULL DEFAULT {default}")
+            logger.info(f"Migration v12: {col} Spalte hinzugefügt.")
+        except Exception as e:
+            logger.warning(f"Migration v12 ({col}) übersprungen: {e}")
+
+
+def _migrate_v12_to_v13(db: Database) -> None:
+    """
+    v12 → v13: Trockenlauf-Schutz wertet jeden Befeuchterlauf (absolute Feuchte).
+    mois_dry_min_rise wechselt von %rF auf g/m³; die Spalten des alten
+    Befeuchtertests (mois_probe_*) und mois_dry_check_min bleiben ungenutzt.
+    """
+    for col, sql_type, default in _V13_COLUMNS:
+        try:
+            db.execute(f"ALTER TABLE config ADD COLUMN {col} {sql_type} NOT NULL DEFAULT {default}")
+            logger.info(f"Migration v13: {col} Spalte hinzugefügt.")
+        except Exception as e:
+            logger.warning(f"Migration v13 ({col}) übersprungen: {e}")
+    db.execute("UPDATE config SET mois_dry_min_rise = 0.2")
+
+
+def _migrate_v13_to_v14(db: Database) -> None:
+    """
+    v13 → v14: Rohdaten nach Tagen, ältere verdichtet (state_archive_agg,
+    legt _create_tables an); arch_handling bleibt ungenutzt.
+    """
+    for col, sql_type, default in _V14_COLUMNS:
+        try:
+            db.execute(f"ALTER TABLE config ADD COLUMN {col} {sql_type} NOT NULL DEFAULT {default}")
+            logger.info(f"Migration v14: {col} Spalte hinzugefügt.")
+        except Exception as e:
+            logger.warning(f"Migration v14 ({col}) übersprungen: {e}")
+
+
+def _migrate_v14_to_v15(db: Database) -> None:
+    """v14 → v15: Umluft-Intervall gegen stehende Luft."""
+    for col, sql_type, default in _V15_COLUMNS:
+        try:
+            db.execute(f"ALTER TABLE config ADD COLUMN {col} {sql_type} NOT NULL DEFAULT {default}")
+            logger.info(f"Migration v15: {col} Spalte hinzugefügt.")
+        except Exception as e:
+            logger.warning(f"Migration v15 ({col}) übersprungen: {e}")
 
 
 def _init_config(db: Database, defaults: dict) -> None:

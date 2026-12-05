@@ -49,11 +49,13 @@ _ALLOWED_FIELDS: dict[str, type] = {
     "air_abort_temp_k":          float,
     "air_abort_hum_pct":         float,
     # Trockenlauf-Schutz
-    "mois_dry_check_min":        int,
+    "mois_dry_max_secs":         int,
     "mois_dry_min_rise":         float,
-    "mois_probe_interval_h":     int,
-    "mois_probe_secs":           int,
-    "mois_probe_min_rise":       float,
+    "lock_secs_mois_after_cool": int,
+    "mois_secs_cool_start":      int,
+    # Umluft-Intervall
+    "circ_interval_min":         int,
+    "circ_secs":                 int,
     # GPIO
     "gpio_pin_fanu":        int,
     "gpio_pin_cool":        int,
@@ -81,7 +83,8 @@ _ALLOWED_FIELDS: dict[str, type] = {
     "ntfy_user":            str,
     "ntfy_token":           str,
     # Archiv
-    "arch_handling":        int,
+    "arch_raw_days":        int,
+    "arch_min_free_mb":     int,
 }
 
 # Solltemperatur — gilt auch für Startseite, Reifeprogramme und Rezept-Import
@@ -115,14 +118,16 @@ _RANGES: dict[str, tuple] = {
     "air_short_pct":             (10,   100),
     "air_abort_temp_k":          (0.5,  20.0),
     "air_abort_hum_pct":         (1.0,  50.0),
-    "mois_dry_check_min":        (0,    240),
-    "mois_dry_min_rise":         (0.1,  20.0),
-    "mois_probe_interval_h":     (0,    168),
-    "mois_probe_secs":           (10,   600),
-    "mois_probe_min_rise":       (0.05, 5.0),
+    "mois_dry_max_secs":         (0,    3600),
+    "mois_dry_min_rise":         (0.05, 5.0),
+    "lock_secs_mois_after_cool": (0,    7200),
+    "mois_secs_cool_start":      (0,    600),
+    "circ_interval_min":         (0,    240),
+    "circ_secs":                 (10,   1800),
     "mail_port":           (1,   65535),
     "email_sleep":         (1,    1440),
-    "arch_handling":       (100, 1000000),
+    "arch_raw_days":       (1, 3650),
+    "arch_min_free_mb":    (50, 100000),
 }
 
 
