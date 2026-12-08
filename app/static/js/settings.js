@@ -41,6 +41,8 @@ document.addEventListener('DOMContentLoaded', () => {
         cfgMinOffMois:        'min_off_secs_mois',
         cfgLockMoisAfterCool: 'lock_secs_mois_after_cool',
         cfgMoisCoolStart:     'mois_secs_cool_start',
+        cfgMoisLockBypass:    'mois_lock_bypass_pct',
+        cfgFanaOffBelow:      'fana_off_below',
         cfgLockHeatAfterCool: 'lock_secs_heat_after_cool',
         cfgLockCoolAfterHeat: 'lock_secs_cool_after_heat',
         cfgMoisDryMax:        'mois_dry_max_secs',

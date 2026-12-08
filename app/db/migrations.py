@@ -13,7 +13,7 @@ from app.db.schema import ALL_TABLES
 
 logger = logging.getLogger(__name__)
 
-CURRENT_SCHEMA_VERSION = 15
+CURRENT_SCHEMA_VERSION = 16
 
 # Spalten der Nachlauf-Kompensation (v7) — alle mit Default 0 = aus
 _V7_COLUMNS = (
@@ -81,6 +81,12 @@ _V15_COLUMNS = (
     ("circ_secs",         "INTEGER", "120"),
 )
 
+# Ausnahme der Befeuchtersperre + Abschaltpunkt Frischluft (v16)
+_V16_COLUMNS = (
+    ("mois_lock_bypass_pct", "REAL", "6.0"),
+    ("fana_off_below",       "REAL", "1.0"),
+)
+
 
 def apply_migrations(db: Database, default_config: dict) -> None:
     """
@@ -144,6 +150,9 @@ def apply_migrations(db: Database, default_config: dict) -> None:
         if current_version < 15:
             _migrate_v14_to_v15(db)
             _set_schema_version(db, 15)
+        if current_version < 16:
+            _migrate_v15_to_v16(db)
+            _set_schema_version(db, 16)
         logger.info("Migration abgeschlossen.")
 
     logger.info(f"Datenbankschema Version {CURRENT_SCHEMA_VERSION} — OK.")
@@ -336,6 +345,16 @@ def _migrate_v14_to_v15(db: Database) -> None:
             logger.info(f"Migration v15: {col} Spalte hinzugefügt.")
         except Exception as e:
             logger.warning(f"Migration v15 ({col}) übersprungen: {e}")
+
+
+def _migrate_v15_to_v16(db: Database) -> None:
+    """v15 → v16: Ausnahme der Befeuchtersperre einstellbar, Frischluft-Abschaltpunkt."""
+    for col, sql_type, default in _V16_COLUMNS:
+        try:
+            db.execute(f"ALTER TABLE config ADD COLUMN {col} {sql_type} NOT NULL DEFAULT {default}")
+            logger.info(f"Migration v16: {col} Spalte hinzugefügt.")
+        except Exception as e:
+            logger.warning(f"Migration v16 ({col}) übersprungen: {e}")
 
 
 def _init_config(db: Database, defaults: dict) -> None:

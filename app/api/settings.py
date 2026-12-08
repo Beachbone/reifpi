@@ -53,6 +53,9 @@ _ALLOWED_FIELDS: dict[str, type] = {
     "mois_dry_min_rise":         float,
     "lock_secs_mois_after_cool": int,
     "mois_secs_cool_start":      int,
+    "mois_lock_bypass_pct":      float,
+    # Frischluft
+    "fana_off_below":            float,
     # Umluft-Intervall
     "circ_interval_min":         int,
     "circ_secs":                 int,
@@ -122,6 +125,8 @@ _RANGES: dict[str, tuple] = {
     "mois_dry_min_rise":         (0.05, 5.0),
     "lock_secs_mois_after_cool": (0,    7200),
     "mois_secs_cool_start":      (0,    600),
+    "mois_lock_bypass_pct":      (0.0,  30.0),
+    "fana_off_below":            (0.0,  20.0),
     "circ_interval_min":         (0,    240),
     "circ_secs":                 (10,   1800),
     "mail_port":           (1,   65535),

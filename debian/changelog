@@ -1,3 +1,21 @@
+reifpi (0.1.19) unstable; urgency=medium
+
+  * Befeuchtersperre nach dem Kühlen: Die Ausnahme unter der
+    Einschaltschwelle ist einstellbar (mois_lock_bypass_pct, Standard 6 %rF
+    statt fest 3 %rF, 0 = Sperre gilt immer). Bisher fiel die Feuchte bei
+    jedem Kühlen unter die 3-%-Grenze, der Befeuchter lief trotz Sperre und
+    das Wasser wurde danach wieder hinausgelüftet.
+  * Frischluft schaltet erst fana_off_below unter Soll ab (Standard 1 %rF,
+    0 = bei Soll wie bisher), höchstens bis 1 %rF über der Einschaltschwelle
+    des Befeuchters. Gegen das Takten im Minutentakt (an bei Soll + 2, aus
+    bei Soll, nach 90 s wieder an).
+  * Luftwechsel startet nicht während des Kühlens und erst 5 min nach
+    Kühlende; vorher brach er wegen des Feuchteabfalls am Verdampfer ab.
+  * Schema v16. Tests: test_fana_off, test_mois_cool_lock und
+    test_air_exchange erweitert.
+
+ -- Jürgen Auerbach <J.Auerbach@b50.de>  Tue, 08 Dec 2026 17:19:54 +0100
+
 reifpi (0.1.18) unstable; urgency=medium
 
   * Umluft-Intervall: Steht die Umluft circ_interval_min (Standard 20 min)

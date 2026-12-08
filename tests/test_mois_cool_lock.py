@@ -3,8 +3,8 @@ test_mois_cool_lock.py — Befeuchter beim Kühlen: Mitlauf und Sperre.
 
 Beim Kühlen fällt die Feuchte kurz, weil der Verdampfer kondensiert. Der
 Befeuchter läuft beim Kühlstart kurz mit und bleibt danach aus, außer die
-Feuchte liegt deutlich unter der Einschaltschwelle. Dazu Standardwerte,
-Abschalten (0) und Migrationen v10 → v11 → v12.
+Feuchte liegt deutlich unter der Einschaltschwelle (mois_lock_bypass_pct).
+Dazu Standardwerte, Abschalten (0) und Migrationen v10 → v11 → v12 → v16.
 """
 
 import os
@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from app.db.database import Database
 from app.db.migrations import apply_migrations, CURRENT_SCHEMA_VERSION
 from app.db.schema import ALL_TABLES, TABLE_CONFIG
-from app.core.controller import MODE_AUTO, MODE_TEMP_ONLY, MOIS_LOCK_BYPASS_PCT
+from app.core.controller import MODE_AUTO, MODE_TEMP_ONLY
 from app.config import DevConfig
 from tests.test_phase1 import get_default_config
 from tests.test_phase3 import make_db, make_controller
@@ -131,11 +131,43 @@ def test_locked_after_cooling_then_free():
 def test_bypass_when_very_dry():
     print("── Sehr trocken: Sperre wird übergangen ─────────")
     db, ctrl, s = make()
+    assert s.mois_lock_bypass_pct == 6.0, "Standard 6 %rF"
     s.relay_cool = True
-    limit = 75.0 - 3.0 - MOIS_LOCK_BYPASS_PCT
+    limit = 75.0 - 3.0 - 6.0
     assert regulate(ctrl, s, limit + 0.1) is False
     assert regulate(ctrl, s, limit - 0.1) is True
     print(f"  unter {limit:g} %rF trotz Kühlen an ✓")
+    db.close()
+
+
+def test_cooling_dip_stays_locked():
+    print("── Typischer Kühl-Einbruch bleibt gesperrt ──────")
+    db, ctrl, s = make()
+    s.cool_last_off = time.time() - 30           # wie auf dem Pi: 68 %rF kurz nach Kühlende
+    for hum in (69.0, 68.0, 67.0):
+        assert regulate(ctrl, s, hum) is False, hum
+    print("  67–69 %rF nach dem Kühlen: Befeuchter aus ✓")
+    db.close()
+
+
+def test_bypass_adjustable():
+    print("── Ausnahme einstellbar ─────────────────────────")
+    db, ctrl, s = make()
+    s.relay_cool, s.mois_lock_bypass_pct = True, 3.0
+    assert regulate(ctrl, s, 69.1) is False
+    assert regulate(ctrl, s, 68.9) is True
+    print("  3 %rF: unter 69 %rF an ✓")
+    db.close()
+
+
+def test_bypass_zero_means_always_locked():
+    print("── Ausnahme 0: Sperre gilt immer ────────────────")
+    db, ctrl, s = make()
+    s.relay_cool, s.mois_lock_bypass_pct = True, 0.0
+    assert regulate(ctrl, s, 40.0) is False
+    s.relay_cool, s.cool_last_off = False, time.time() - 601
+    assert regulate(ctrl, s, 40.0) is True, "nach der Sperrzeit wieder frei"
+    print("  auch bei 40 %rF gesperrt, danach frei ✓")
     db.close()
 
 
@@ -192,4 +224,37 @@ def test_migration_v11_to_v12():
     assert row["mois_secs_cool_start"] == 20
     assert db.fetchscalar("SELECT MAX(version) FROM schema_version") == CURRENT_SCHEMA_VERSION >= 12
     print("  Spalte mit 20 s ✓")
+    db.close()
+
+
+def test_migration_v15_to_v16():
+    print("── Migration v15 → v16 ──────────────────────────")
+    db = Database(":memory:")
+    db.connect()
+    old = "\n".join(l for l in TABLE_CONFIG.splitlines()
+                    if not l.strip().startswith(("mois_lock_bypass_pct", "fana_off_below")))
+    for st in ALL_TABLES:
+        db.execute(old if st is TABLE_CONFIG else st)
+    db.execute("INSERT INTO schema_version (version, applied_at) VALUES (15, 0)")
+    db.execute("INSERT INTO config (id) VALUES (1)")
+    apply_migrations(db, get_default_config(DevConfig))
+    row = db.fetchone("SELECT mois_lock_bypass_pct, fana_off_below FROM config")
+    assert (row["mois_lock_bypass_pct"], row["fana_off_below"]) == (6.0, 1.0)
+    assert db.fetchscalar("SELECT MAX(version) FROM schema_version") == CURRENT_SCHEMA_VERSION >= 16
+    print("  Spalten mit 6 %rF / 1 %rF ✓")
+    db.close()
+
+
+def test_settings_persist_and_reload():
+    print("── Neue Einstellungen speichern/laden ───────────")
+    from app.core.state import StateManager
+    db = make_db()
+    sm = StateManager("/tmp/test_mois_lock_state.json", db)
+    s = sm.load_from_db()
+    assert (s.mois_lock_bypass_pct, s.fana_off_below) == (6.0, 1.0)
+    s.mois_lock_bypass_pct, s.fana_off_below = 4.5, 1.5
+    sm.persist_config(s)
+    fresh = sm.load_from_db()
+    assert (fresh.mois_lock_bypass_pct, fresh.fana_off_below) == (4.5, 1.5)
+    print("  ✓")
     db.close()

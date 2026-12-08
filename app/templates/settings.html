@@ -106,7 +106,11 @@
                         <label for="cfgMoisCoolStart">Mitlauf bei Kühlstart <span class="sp-unit">s</span></label>
                         <input type="number" id="cfgMoisCoolStart" data-stepper inputmode="numeric" step="5" min="0" max="600">
                     </div>
-                    <p class="sp-rule">Beim Kühlen fällt die Feuchte kurz und erholt sich danach von selbst. Deshalb läuft der Befeuchter beim Kühlstart nur die Mitlaufzeit und bleibt dann während des Kühlens und die Sperrzeit danach aus, außer die Feuchte liegt 3 %rF unter der Einschaltschwelle. 0 = aus.</p>
+                    <div class="sp-field">
+                        <label for="cfgMoisLockBypass">Sperre gilt nicht unter Einschaltschwelle − <span class="sp-unit">%rF</span></label>
+                        <input type="number" id="cfgMoisLockBypass" data-stepper inputmode="decimal" step="0.5" min="0" max="30">
+                    </div>
+                    <p class="sp-rule">Beim Kühlen fällt die Feuchte kurz und erholt sich danach von selbst. Deshalb läuft der Befeuchter beim Kühlstart nur die Mitlaufzeit und bleibt dann während des Kühlens und die Sperrzeit danach aus – außer die Feuchte liegt mehr als die Ausnahme unter der Einschaltschwelle. Sperrzeit und Mitlauf 0 = aus, Ausnahme 0 = Sperre gilt immer.</p>
                     <p class="sp-rule">Trockenlauf-Schutz: Läuft der Befeuchter, muss die absolute Feuchte steigen. Jeder Lauf wird bis 1 min nach dem Abschalten gemessen; steigt sie dreimal hintereinander nicht um den Mindestanstieg, wird der Befeuchter gesperrt und gemeldet (Wassertank leer?). Ebenso sofort, wenn er länger als die Höchstlaufzeit am Stück läuft, ohne dass sie steigt. Läufe mit Kühlen oder Frischluft werden nicht gewertet. Höchstlaufzeit 0 = aus.</p>
                     <p class="sp-status" id="dryStatus" aria-live="polite">—</p>
                     <div class="sp-field">
@@ -121,16 +125,20 @@
 
                 <section class="sp-card" aria-labelledby="h-fana">
                     <h2 id="h-fana"><img src="{{ url_for('static', filename='icons/cloudy.png') }}" alt="" class="sp-icon">Belüften</h2>
-                    <p class="sp-rule">Frischluft ein über Soll-Feuchte + Hysterese · aus bei Soll</p>
+                    <p class="sp-rule">Frischluft ein über Soll-Feuchte + Hysterese · aus unter Soll − Abschaltpunkt (0 = bei Soll). Der Abschaltpunkt bleibt mindestens 1 %rF über der Einschaltschwelle des Befeuchters.</p>
                     <div class="sp-field">
                         <label for="cfgHystFana">Hysterese <span class="sp-unit">%rF</span></label>
                         <input type="number" id="cfgHystFana" data-stepper inputmode="decimal" step="0.1" min="0.1" max="50">
+                    </div>
+                    <div class="sp-field">
+                        <label for="cfgFanaOffBelow">Aus unter Soll − <span class="sp-unit">%rF</span></label>
+                        <input type="number" id="cfgFanaOffBelow" data-stepper inputmode="decimal" step="0.1" min="0" max="20">
                     </div>
                 </section>
 
                 <section class="sp-card" aria-labelledby="h-air">
                     <h2 id="h-air"><img src="{{ url_for('static', filename='icons/automatic.png') }}" alt="" class="sp-icon">Luftwechsel</h2>
-                    <p class="sp-rule">Frischluft nach Intervall, die Regelung läuft weiter. Ist die Außenluft feuchter, wird verkürzt gelüftet; bei starker Änderung Abbruch – dann neuer Versuch nach ¼ Intervall. Intervall 0 = aus.</p>
+                    <p class="sp-rule">Frischluft nach Intervall, die Regelung läuft weiter. Ein fälliger Luftwechsel wartet, bis das Kühlen 5 min vorbei ist. Ist die Außenluft feuchter, wird verkürzt gelüftet; bei starker Änderung Abbruch – dann neuer Versuch nach ¼ Intervall. Intervall 0 = aus.</p>
                     <p class="sp-status" id="airStatus" aria-live="polite">—</p>
                     <div class="sp-field">
                         <label for="cfgAirInterval">Intervall <span class="sp-unit">h</span></label>

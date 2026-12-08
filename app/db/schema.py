@@ -83,6 +83,13 @@ CREATE TABLE IF NOT EXISTS config (
     -- s: Befeuchter gesperrt während und nach dem Kühlen (0 = aus)
     mois_secs_cool_start    INTEGER NOT NULL DEFAULT 20,
     -- s: Befeuchter läuft beim Kühlstart mit (0 = aus)
+    mois_lock_bypass_pct    REAL    NOT NULL DEFAULT 6.0,
+    -- %rF: Sperre nach dem Kühlen gilt nicht, wenn die Feuchte so weit unter
+    -- der Einschaltschwelle liegt (0 = keine Ausnahme)
+
+    -- Frischluft
+    fana_off_below          REAL    NOT NULL DEFAULT 1.0,
+    -- %rF: Frischluft aus erst so weit unter Soll (gegen schnelles Takten)
 
     -- Steuerung
     refreshrate             INTEGER NOT NULL DEFAULT 30,

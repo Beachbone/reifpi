@@ -36,9 +36,9 @@ MODE_AUTO          = 1   # Volle Regelung (Temp + Hum)
 MODE_TEMP_ONLY     = 2   # Nur Temperaturregelung
 MODE_MANUAL        = 3   # Manuell — kein automatisches Schalten
 
-# Befeuchtersperre nach dem Kühlen: so weit unter der Einschaltschwelle
-# darf der Befeuchter trotzdem einschalten [%rF]
-MOIS_LOCK_BYPASS_PCT = 3.0
+# Frischluft schaltet höchstens bis so knapp über der Einschaltschwelle des
+# Befeuchters ab [%rF] — sonst arbeiten beide gegeneinander
+FANA_OFF_MIN_GAP_PCT = 1.0
 
 
 class ReifpiController:
@@ -412,13 +412,16 @@ class ReifpiController:
             Hum < Soll - hum_hyst_mois           → AN (nach min_off_secs_mois)
             Prognose ≥ Soll - hum_offset_mois    → AUS
             Während des Kühlens und lock_secs_mois_after_cool danach gesperrt,
-            außer die Feuchte liegt MOIS_LOCK_BYPASS_PCT unter der Einschaltschwelle.
+            außer die Feuchte liegt mois_lock_bypass_pct unter der
+            Einschaltschwelle (0 = keine Ausnahme).
             Beim Kühlstart läuft er mois_secs_cool_start mit (gegen den
             Feuchteabfall am Verdampfer).
 
         Frischluft (FANA) — Basis:
-            Hum > Soll + hum_hyst_fana → AN (Entfeuchten)
-            Hum < Soll                 → AUS
+            Hum > Soll + hum_hyst_fana   → AN (Entfeuchten)
+            Hum ≤ Soll - fana_off_below  → AUS (höchstens bis
+                                            FANA_OFF_MIN_GAP_PCT über der
+                                            Einschaltschwelle des Befeuchters)
 
         AHT21-Korrektur (wenn Außensensor verfügbar):
             Außen feuchter + Hum < Soll - aht21_hyst_humidify → FANA AN (Befeuchten)
@@ -470,6 +473,7 @@ class ReifpiController:
             s.relay_mois = False
 
         # ── Frischluft Basis-Logik ──
+        fana_off_at = self._fana_off_at(target, mois_on_at)
         if hum > target + self._state.hum_hyst_fana:
             if not self._state.relay_fana:
                 logger.info(
@@ -477,9 +481,9 @@ class ReifpiController:
                 )
             self._state.relay_fana = True
 
-        elif hum <= target:
+        elif hum <= fana_off_at:
             if self._state.relay_fana:
-                logger.info(f"FANA AUS: {hum}%rF ≤ {target}%rF")
+                logger.info(f"FANA AUS: {hum}%rF ≤ {fana_off_at:g}%rF")
             self._state.relay_fana = False
 
         # ── AHT21-Außensensor-Korrektur ──
@@ -503,9 +507,21 @@ class ReifpiController:
         weggelüftet); die Feuchte erholt sich von selbst.
         """
         s = self._state
-        if not s.lock_secs_mois_after_cool or hum < mois_on_at - MOIS_LOCK_BYPASS_PCT:
+        if not s.lock_secs_mois_after_cool:
+            return False
+        if s.mois_lock_bypass_pct and hum < mois_on_at - s.mois_lock_bypass_pct:
             return False
         return s.relay_cool or time.time() - s.cool_last_off < s.lock_secs_mois_after_cool
+
+    def _fana_off_at(self, target: float, mois_on_at: float) -> float:
+        """
+        Abschaltpunkt der Frischluft: fana_off_below unter Soll, damit sie
+        nicht bei jedem Erreichen des Solls im Minutentakt schaltet — aber
+        nie so tief, dass danach der Befeuchter einschalten müsste.
+        """
+        off_at = target - max(self._state.fana_off_below, 0.0)
+        off_at = max(off_at, mois_on_at + FANA_OFF_MIN_GAP_PCT)
+        return round(min(off_at, target), 2)
 
     def _apply_aht21_correction(self) -> None:
         """

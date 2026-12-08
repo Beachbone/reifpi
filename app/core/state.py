@@ -49,6 +49,9 @@ AIR_FIELDS: tuple[tuple[str, type], ...] = (
     ("mois_dry_min_rise",         float),
     ("lock_secs_mois_after_cool", int),
     ("mois_secs_cool_start",      int),
+    ("mois_lock_bypass_pct",      float),
+    # Frischluft
+    ("fana_off_below",            float),
     # Umluft-Intervall
     ("circ_interval_min",         int),
     ("circ_secs",                 int),
@@ -98,6 +101,10 @@ class SystemState:
     mois_dry_min_rise:         float = 0.2   # g/m³ absolute Feuchte je Lauf
     lock_secs_mois_after_cool: int   = 600   # Befeuchter gesperrt nach Kühlende
     mois_secs_cool_start:      int   = 20    # Befeuchter-Mitlauf beim Kühlstart
+    mois_lock_bypass_pct:      float = 6.0   # Sperre gilt nicht so weit unter Einschaltschwelle (0 = nie)
+
+    # ── Frischluft ───────────────────────────────────────────────────────────
+    fana_off_below:            float = 1.0   # Frischluft aus erst so weit unter Soll [%rF]
 
     # ── Umluft-Intervall (circ_interval_min = 0: aus) ────────────────────────
     circ_interval_min:         int   = 20    # Umluft spätestens nach so langer Pause

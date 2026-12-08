@@ -15,7 +15,9 @@ from app.db.archive_writer import ArchiveWriter
 from app.db.migrations import apply_migrations, CURRENT_SCHEMA_VERSION
 from app.db.database import Database
 from app.db.schema import ALL_TABLES, TABLE_CONFIG
-from app.core.air_exchange import AirExchange, ACTIVE, ENDED, IDLE, FIRST_RUN_DELAY_SECS
+from app.core.air_exchange import (
+    AirExchange, ACTIVE, ENDED, IDLE, FIRST_RUN_DELAY_SECS, AIR_WAIT_AFTER_COOL_SECS,
+)
 from app.core.controller import ReifpiController, MODE_AUTO, MODE_MANUAL
 from app.core.gpio_manager import GpioManager
 from app.core.program_runner import ProgramRunner
@@ -256,6 +258,39 @@ def test_full_control_cycle():
     ctrl._run_cycle()
     assert not s.air_active and "Moduswechsel" in s.air_last_result
     print("  Relais folgen, Moduswechsel bricht ab ✓")
+    db.close()
+
+
+def test_waits_while_cooling():
+    print("── Wartet, solange gekühlt wird ─────────────────")
+    db, ctrl, s = make()
+    s.relay_cool = True
+    assert ctrl._update_air_exchange(T0) == IDLE
+    assert not s.air_active and s.air_next_due <= T0, "bleibt fällig"
+    print("  kein Start beim Kühlen ✓")
+    db.close()
+
+
+def test_waits_after_cooling_then_starts():
+    print("── Wartet nach Kühlende, startet danach ─────────")
+    db, ctrl, s = make()
+    s.relay_cool, s.cool_last_off = False, T0 - 60
+    assert ctrl._update_air_exchange(T0) == IDLE
+    assert ctrl._update_air_exchange(T0 - 60 + AIR_WAIT_AFTER_COOL_SECS - 1) == IDLE
+    now = T0 - 60 + AIR_WAIT_AFTER_COOL_SECS
+    assert ctrl._update_air_exchange(now) == ACTIVE
+    assert s.air_active and s.air_started == now
+    print(f"  Start {AIR_WAIT_AFTER_COOL_SECS} s nach Kühlende ✓")
+    db.close()
+
+
+def test_running_exchange_continues_when_cooling_starts():
+    print("── Laufender Luftwechsel läuft beim Kühlstart weiter")
+    db, ctrl, s = make()
+    assert ctrl._update_air_exchange(T0) == ACTIVE
+    s.relay_cool = True
+    assert ctrl._update_air_exchange(T0 + 60) == ACTIVE
+    print("  ✓")
     db.close()
 
 

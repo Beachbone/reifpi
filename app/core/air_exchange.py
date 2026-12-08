@@ -13,6 +13,10 @@ Frischluft und Umluft.
 - Ändern sich Temperatur oder Feuchte gegenüber dem Start stärker als
   air_abort_temp_k bzw. air_abort_hum_pct: Abbruch, Regelung übernimmt
   sofort, nächster Versuch nach 1/4 Intervall.
+- Während des Kühlens und AIR_WAIT_AFTER_COOL_SECS danach startet kein
+  Luftwechsel: Der Verdampfer drückt die Feuchte gerade um mehrere %rF,
+  das führte zusammen mit der Frischluft zum Abbruch. Er startet, sobald
+  das Kühlen vorbei ist.
 
 Der Zeitpunkt des letzten erfolgreichen Luftwechsels steht in der DB
 (config.air_last_exchange), damit ein Neustart die Uhr nicht zurücksetzt.
@@ -36,12 +40,17 @@ ENDED  = "ended"    # gerade beendet/abgebrochen — Frischluft aus, normal rege
 # Erster Luftwechsel nach Aktivierung bzw. ohne gespeicherten Zeitpunkt
 FIRST_RUN_DELAY_SECS = 600
 
+# So lange nach dem Kühlende wartet ein fälliger Luftwechsel noch (die
+# Feuchte erholt sich nach dem Kühlen in einigen Minuten)
+AIR_WAIT_AFTER_COOL_SECS = 300
+
 
 class AirExchange:
     """Entscheidet pro Regelzyklus, ob gelüftet wird."""
 
     def __init__(self, db: Database) -> None:
         self._db = db
+        self._waiting_cool = False   # nur einmal loggen
 
     def update(self, state: "SystemState", now: float) -> str:
         s = state
@@ -72,6 +81,13 @@ class AirExchange:
 
         if now < s.air_next_due or s.temp_intern is None or s.hum_intern is None:
             return IDLE
+
+        if self._cooling_in_way(s, now):
+            if not self._waiting_cool:
+                logger.info("Luftwechsel fällig — wartet auf das Kühlende")
+                self._waiting_cool = True
+            return IDLE
+        self._waiting_cool = False
 
         short_reason = self._unfavorable_reason(s)
         duration = s.air_duration_min * 60
@@ -113,6 +129,13 @@ class AirExchange:
                          next_due=now + interval / 4 if interval else None)
 
     # ── intern ────────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _cooling_in_way(s: "SystemState", now: float) -> bool:
+        """Kühlt es gerade oder ist das Kühlen erst kurz vorbei?"""
+        if s.relay_cool:
+            return True
+        return bool(s.cool_last_off) and now - s.cool_last_off < AIR_WAIT_AFTER_COOL_SECS
 
     def _abort_reason(self, s: "SystemState") -> str:
         if s.temp_intern is None or s.hum_intern is None:
