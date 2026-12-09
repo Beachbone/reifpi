@@ -472,22 +472,13 @@ class ReifpiController:
                 s.mois_last_off = time.time()
             s.relay_mois = False
 
-        # ── Frischluft Basis-Logik ──
-        fana_off_at = self._fana_off_at(target, mois_on_at)
-        if hum > target + self._state.hum_hyst_fana:
-            if not self._state.relay_fana:
-                logger.info(
-                    f"FANA AN (Trocknen): {hum}%rF > {target + self._state.hum_hyst_fana}%rF"
-                )
-            self._state.relay_fana = True
-
-        elif hum <= fana_off_at:
-            if self._state.relay_fana:
-                logger.info(f"FANA AUS: {hum}%rF ≤ {fana_off_at:g}%rF")
-            self._state.relay_fana = False
-
-        # ── AHT21-Außensensor-Korrektur ──
-        self._apply_aht21_correction()
+        # ── Frischluft: erst entscheiden, dann nur echte Wechsel melden ──
+        # (Während eines Luftwechsels erzwingt der die Frischluft gleich wieder
+        # — dann keine Meldung, sonst stünde "FANA AUS" in jedem Takt im Log.)
+        was_on = s.relay_fana
+        s.relay_fana, reason = self._fana_decision(hum, target, mois_on_at, was_on)
+        if s.relay_fana != was_on and not s.air_active:
+            logger.info(reason)
 
         # ── Umluft ──
         # Läuft mit wenn irgendein anderes Gerät aktiv ist
@@ -523,49 +514,46 @@ class ReifpiController:
         off_at = max(off_at, mois_on_at + FANA_OFF_MIN_GAP_PCT)
         return round(min(off_at, target), 2)
 
-    def _apply_aht21_correction(self) -> None:
+    def _fana_decision(
+        self, hum: float, target: float, mois_on_at: float, was_on: bool,
+    ) -> tuple[bool, str]:
         """
-        Korrigiert FANA-Entscheidung anhand des absoluten Wassergehalts
-        der Außenluft (AHT21-Sensor).
+        Soll die Frischluft laufen? Liefert (an, Meldung für den Wechsel).
 
-        Wird nur ausgeführt wenn Außensensor-Daten vorhanden sind.
+        Basis: an über Soll + hum_hyst_fana, aus am Abschaltpunkt, dazwischen
+        bleibt sie, wie sie ist. Mit Außensensor (AHT21) und feuchterer
+        Außenluft: unter Soll - aht21_hyst_humidify befeuchtet sie, über
+        Soll + aht21_hyst_protect wird das Trocknen abgebrochen (Schutz).
+        Entschieden wird in einem Schritt — vorher schaltete die Basis ab und
+        die Korrektur wieder an, mit zwei Meldungen in jedem Takt.
         """
-        ah_in  = self._state.abs_hum_intern
-        ah_out = self._state.abs_hum_extern
+        s      = self._state
+        on_at  = target + s.hum_hyst_fana
+        off_at = self._fana_off_at(target, mois_on_at)
 
-        if ah_in is None or ah_out is None:
-            return   # Kein Außensensor → Basis-Logik unverändert
+        if hum > on_at:
+            on, reason = True, f"FANA AN (Trocknen): {hum}%rF > {on_at:g}%rF"
+        elif hum <= off_at:
+            on, reason = False, f"FANA AUS: {hum}%rF ≤ {off_at:g}%rF"
+        else:
+            on, reason = was_on, ""
 
-        hum    = self._state.hum_intern
-        target = self._state.target_hum
-        thresh = self._state.abs_hum_threshold
+        ah_in, ah_out = s.abs_hum_intern, s.abs_hum_extern
+        if ah_in is None or ah_out is None or not outside_is_wetter(ah_in, ah_out, s.abs_hum_threshold):
+            return on, reason
 
-        # Außen feuchter: FANA zum Befeuchten nutzen
-        if (
-            outside_is_wetter(ah_in, ah_out, thresh)
-            and hum < target - self._state.aht21_hyst_humidify
-        ):
-            if not self._state.relay_fana:
-                logger.info(
-                    f"AHT21: FANA AN (Befeuchten) — Außen {ah_out:.2f} g/m³ > "
-                    f"Innen {ah_in:.2f} g/m³, Hum {hum}% < {target - self._state.aht21_hyst_humidify}%"
-                )
-            self._state.relay_fana = True
-            self._state.relay_fanu = True
-
-        # Schutzfunktion: FANA war zum Trocknen aktiv, aber Außen ist feuchter
-        if (
-            self._state.relay_fana
-            and outside_is_wetter(ah_in, ah_out, thresh)
-            and hum > target + self._state.aht21_hyst_protect
-        ):
-            logger.info(
+        humidify_below = target - s.aht21_hyst_humidify
+        if hum < humidify_below:
+            return True, (
+                f"AHT21: FANA AN (Befeuchten) — Außen {ah_out:.2f} g/m³ > "
+                f"Innen {ah_in:.2f} g/m³, Hum {hum}% < {humidify_below:g}%"
+            )
+        if on and hum > target + s.aht21_hyst_protect:
+            return False, (
                 f"AHT21: FANA AUS (Schutz) — Außen feuchter ({ah_out:.2f} > "
                 f"{ah_in:.2f} g/m³), Trocknen wäre kontraproduktiv"
             )
-            self._state.relay_fana = False
-            if not (self._state.relay_cool or self._state.relay_heat or self._state.relay_mois):
-                self._state.relay_fanu = False
+        return on, reason
 
     # ── Safe-Mode ─────────────────────────────────────────────────────────────
 

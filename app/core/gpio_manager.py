@@ -9,6 +9,7 @@ nur geloggt — kein echter GPIO-Zugriff.
 """
 
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -27,6 +28,28 @@ class RelayState:
     active:       bool  = False
     last_changed: float = field(default_factory=time.time)
     reason:       str   = ""
+
+
+def _select_pin_factory() -> None:
+    """
+    Wählt die Pin-Factory selbst, statt gpiozero suchen zu lassen.
+
+    Ohne lgpio/RPi.GPIO/pigpio im venv probiert gpiozero beim Start alle
+    durch und landet bei der NativeFactory — mit vier Warnungen im Log bei
+    jedem Start. Ist lgpio installiert oder GPIOZERO_PIN_FACTORY gesetzt,
+    bleibt gpiozero die Wahl überlassen.
+    """
+    if os.environ.get("GPIOZERO_PIN_FACTORY"):
+        return
+    try:
+        import lgpio  # noqa: F401
+        return
+    except ImportError:
+        pass
+    from gpiozero import Device
+    from gpiozero.pins.native import NativeFactory
+    Device.pin_factory = NativeFactory()
+    logger.info("GPIO: NativeFactory (/dev/gpiomem), lgpio nicht installiert.")
 
 
 class GpioManager:
@@ -64,6 +87,7 @@ class GpioManager:
 
         try:
             from gpiozero import OutputDevice
+            _select_pin_factory()
             for name, relay in self._states.items():
                 device = OutputDevice(
                     relay.pin,
